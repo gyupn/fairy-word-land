@@ -6,6 +6,7 @@
 > 纯前端实现（Three.js + Web Audio + 内置离线音频包），无需后端、无需联网资源；离线音频包 → 原生 TTS → Web Speech 三级回退。
 
 > 🌐 **在线体验（已部署，手机可直接打开）**：<https://fairy-word-land.pages.dev/> · 面向新手的图文部署指南见 [`docs/童话英语乐园从0到1部署指南.docx`](docs/童话英语乐园从0到1部署指南.docx) · 部署过程记录与维护说明见 [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md)
+> 🐙 **GitHub 仓库（已关联 Cloudflare Pages，推送 main 即自动构建部署）**：<https://github.com/gyupn/fairy-word-land> · 上传与自动迭代部署说明见 [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) 第 9–11 章
 
 ---
 

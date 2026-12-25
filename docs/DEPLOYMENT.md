@@ -221,3 +221,273 @@ A：本次没有输入或保存任何密码，用的是你 Chrome 里已有的�
 | Pages 项目面板 | https://dash.cloudflare.com/7ddd6c41628b5483ceeb55b4323cb83e/pages/view/fairy-word-land |
 | 重新上传部署（直接上传页） | https://dash.cloudflare.com/7ddd6c41628b5483ceeb55b4323cb83e/pages/new/upload |
 | Workers & Pages 列表 | https://dash.cloudflare.com/7ddd6c41628b5483ceeb55b4323cb83e/workers-and-pages |
+
+---
+
+> **以下为 2026-12-25 新增章节**：在保留第 0–8 章「Cloudflare Pages 直接上传 zip」原有部署方式说明的基础上，新增「上传到 GitHub 仓库」与「Cloudflare Pages 关联 GitHub 自动构建、自动迭代部署」的完整过程、配置与日常迭代流程。两条部署方式并存，互不影响。
+
+## 9. 上传到 GitHub 仓库
+
+### 9.1 结果速览
+
+| 项目 | 内容 |
+| --- | --- |
+| GitHub 仓库 | <https://github.com/gyupn/fairy-word-land>（Public，默认分支 `main`） |
+| 首次推送 | 提交 `7c4175d`：`feat: 童话英语乐园 PWA 首次提交（3D 童话世界 + 离线音频 + PWA）`，604 个文件 |
+| 第二个提交 | 提交 `911a161`：`chore: 指定 Node 22 运行环境（Cloudflare Pages 构建用）`，新增 `.nvmrc` |
+| 推送凭据 | GitHub 细粒度访问令牌 `fairy-word-land-git-push`：仅授权本仓库 `Contents: Read and write`，有效期 90 天（至 2027-03-25），已存入 Windows 凭据管理器，后续 `git push` 免密 |
+| 未进仓库的文件 | `node_modules/`、`output/`、`*.zip`、`tools/shots/`、`.workbuddy-ai/`（见 `.gitignore`） |
+
+### 9.2 操作过程（图文）
+
+**第 1 步：在 GitHub 新建空仓库**
+
+1. 浏览器打开 <https://github.com/new>（已登录账号 `gyupn`）。
+2. **Repository name** 填 `fairy-word-land`；**Description** 填「童话英语乐园：面向低龄宝宝的 3D 互动英语启蒙 PWA（Three.js + 离线音频包）」。
+3. 可见性保持 **Public**；**不要**勾选 Add README / Add .gitignore / Choose a license（本地已有代码，勾选会产生一次初始提交，导致首次推送冲突）。
+4. 点 **Create repository**，得到空仓库 `https://github.com/gyupn/fairy-word-land`。
+
+![新建 GitHub 仓库](images/gh-new-repo.png)
+
+> 图：新建仓库页，填写仓库名与描述，保持 Public，不勾选 README / .gitignore / license。
+
+**第 2 步：本地准备 `.gitignore` 与 `.gitattributes`**
+
+- `.gitignore` 排除 `node_modules/`、`output/`、`*.zip`、`tools/shots/`、`.workbuddy-ai/`，只把运行与构建所需的源码、音频、文档提交进仓库（提交 604 个文件，约 14 MB）。
+- `.gitattributes` 统一文本换行为 `LF`（`* text=auto eol=lf`），并把 `*.mp3`、`*.png`、`*.jpg`、`*.zip`、`*.docx` 标记为二进制，避免 Windows 本地与 Cloudflare Linux 构建环境产生换行差异。
+
+**第 3 步：初始化仓库并推送**
+
+```bash
+git init -b main
+git config user.name "gyupn"
+git config user.email "gyupn@users.noreply.github.com"
+git add -A
+git commit -m "feat: 童话英语乐园 PWA 首次提交（3D 童话世界 + 离线音频 + PWA）"
+git remote add origin https://github.com/gyupn/fairy-word-land.git
+git push -u origin main
+```
+
+推送成功输出：
+
+```
+To https://github.com/gyupn/fairy-word-land.git
+ * [new branch]      main -> main
+branch 'main' set up to track 'origin/main'.
+```
+
+**第 4 步：核对仓库**
+
+打开 <https://github.com/gyupn/fairy-word-land>，能看到 `assets/`、`docs/`、`src/`、`tools/`、`index.html`、`build.mjs`、`sw.js`、`package.json` 等文件，默认分支为 `main`，即上传成功。
+
+![GitHub 仓库首页](images/gh-repo-home.png)
+
+> 图：推送完成后的仓库首页（分支 main，提交 `7c4175d`）。
+
+**第 5 步：推送凭据（细粒度令牌）**
+
+因为本机 Git 凭据管理器里原本没有 GitHub 凭据，为了后续 `git push` 免密，在 GitHub 网页创建了一个细粒度令牌：
+
+1. 打开 <https://github.com/settings/personal-access-tokens/new>。
+2. Token name 填 `fairy-word-land-git-push`；Expiration 选 90 天。
+3. Repository access 选 **Only select repositories**，只勾选 `gyupn/fairy-word-land`。
+4. Permissions → Repository permissions → **Contents: Read and write**（`Metadata: Read-only` 会自动带上）。
+5. 点 **Generate token**，复制生成的 `github_pat_…`，写入本机凭据管理器：
+
+```bash
+printf "protocol=https\nhost=github.com\nusername=gyupn\npassword=<令牌>\n\n" | git credential approve
+```
+
+之后 `git push` 直接使用凭据管理器里的令牌，不再询问密码。令牌到期（2027-03-25）或需要作废时，到 <https://github.com/settings/personal-access-tokens> 删除/重新生成即可。
+
+**第 6 步：再推一个提交验证免密推送**
+
+新增 `.nvmrc`（内容 `22`，让 Cloudflare 构建使用 Node 22），提交并推送：
+
+```bash
+git add .nvmrc
+git commit -m "chore: 指定 Node 22 运行环境（Cloudflare Pages 构建用）"
+git push origin main
+# To https://github.com/gyupn/fairy-word-land.git
+#    7c4175d..911a161  main -> main
+```
+
+## 10. 关联 GitHub：Cloudflare Pages 自动构建与迭代部署
+
+### 10.1 最终配置（已实测生效）
+
+| 配置项 | 值 |
+| --- | --- |
+| 连接位置 | Workers 和 Pages → `fairy-word-land` → 设置 → 构建 → **Git 存储库** → 连接 |
+| Git 帐户 | `gyupn`（Cloudflare 中已绑定的 GitHub 账户，弹窗直接可选） |
+| 存储库 | `fairy-word-land` |
+| 生产分支 | `main` |
+| 框架预设 | 无 |
+| 构建命令 | `npm run build` |
+| 构建输出目录 | `/` |
+| 根目录（高级） | 留空（项目就在仓库根目录） |
+| 连接后状态 | Git 存储库 `gyupn/fairy-word-land`；构建注释 已启用；自动部署 已启用；构建监视路径 `*`；构建系统版本 3 |
+
+### 10.2 操作过程（图文）
+
+**第 1 步：打开 Git 连接入口**
+
+打开项目面板 `https://dash.cloudflare.com/<账户 ID>/pages/view/fairy-word-land/settings`，在「构建」区域找到 **Git 存储库**，点右侧 **连接**。
+
+![设置页 Git 存储库入口](images/cf-settings-git-entry.png)
+
+> 图：项目「设置」页 →「构建」→「Git 存储库」→ 点「连接」。
+
+**第 2 步：在「连接到仓库」弹窗里填写配置**
+
+- Git 帐户：`gyupn`（已绑定，自动带出）
+- 存储库：`fairy-word-land`
+- 生产分支：`main`
+- 框架预设：`无`
+- 构建命令：`npm run build`
+- 构建输出目录：`/`
+- 根目录（高级）：留空
+
+![填写好的连接配置](images/cf-connect-git-filled.png)
+
+> 图：「连接到仓库」弹窗：Git 帐户 `gyupn` 与存储库 `fairy-word-land` 已自动带出，已填好生产分支 `main`、构建命令 `npm run build` 与构建输出目录 `/`，点右下角蓝色「连接」提交。
+
+**第 3 步：确认连接结果**
+
+提交后回到设置页，可以看到：
+
+- Git 存储库：`gyupn/fairy-word-land`（右侧有「断开」「管理」）
+- 构建配置：构建命令 `npm run build`；构建输出 `/`；构建注释 已启用
+- 分支控制：生产分支 `main`；自动部署 已启用
+- 构建监视路径：包括路径 `*`
+- 构建系统版本：版本 3
+
+![连接成功后的项目设置](images/cf-git-connected-settings.png)
+
+### 10.3 每个配置项为什么这样填
+
+| 配置项 | 值 | 原因 |
+| --- | --- | --- |
+| 生产分支 | `main` | 只有推送到 `main` 的提交才会触发**生产部署**（更新 `fairy-word-land.pages.dev`）；推送到其他分支只产生**预览部署**，不影响线上 |
+| 框架预设 | 无 | 本项目是自定义 esbuild 构建，不用框架预设 |
+| 构建命令 | `npm run build` | 即 `node build.mjs`：用 esbuild 重新打包 `assets/app.js`，并按文件内容哈希生成新的 `sw.js`；构建环境会自动执行 `npm clean-install` 安装 `three`、`esbuild` 等依赖 |
+| 构建输出目录 | `/` | 站点就是仓库根目录：`index.html`、`src/style.css`、`assets/`、`sw.js`、`manifest.webmanifest` 都在根目录，没有单独的 `dist/` |
+| 根目录（高级） | 留空 | 项目就在仓库根目录 |
+| `.nvmrc`（仓库内文件） | `22` | 让构建环境选用 Node 22；构建日志显示 `Detected the following tools from environment: nodejs@22.23.4, npm@10.9.9` |
+| 构建注释 | 已启用 | 部署列表里直接显示提交信息，方便对照是哪次改动 |
+| 构建监视路径 | `*`（默认） | 任意文件变化都触发构建；想减少无关构建可改成 `src/*`、`assets/*` 等 |
+
+### 10.4 首次自动构建（实测）
+
+点击「连接」后，Cloudflare 立即拉取 `main` 分支最新提交 `911a161` 触发了一次生产部署，**耗时 15 秒，状态 success**，构建日志（节选）：
+
+```
+2026-12-25T07:10:42Z  Detected the following tools from environment: nodejs@22.23.4, npm@10.9.9
+2026-12-25T07:10:42Z  Installing project dependencies: npm clean-install --progress=false
+2026-12-25T07:10:45Z  added 4 packages in 2s
+2026-12-25T07:10:45Z  Executing user command: npm run build
+2026-12-25T07:10:45Z  > fairy-word-land@1.0.0 build
+2026-12-25T07:10:45Z  > node build.mjs
+2026-12-25T07:10:45Z    assets/app.js  890.2kb
+2026-12-25T07:10:45Z  [sw] sw.js 已生成：567 个预缓存资源，版本 fwl-1397d497ed
+2026-12-25T07:10:49Z  Uploading... (605/605)
+2026-12-25T07:10:52Z  Success: Assets published!
+2026-12-25T07:10:53Z  Success: Your site was deployed!
+```
+
+![部署详情：自动构建成功](images/cf-deploy-detail-success.png)
+
+> 图：部署详细信息 —— 存储库 `gyupn/fairy-word-land`、分支 `main 911a161`、状态 `success`、持续时间 15s。
+
+线上验证（`https://fairy-word-land.pages.dev/`）：
+
+| 检查项 | 结果 |
+| --- | --- |
+| 首页 | `200`，`14340` 字节 |
+| `assets/app.js` | `200`，`application/javascript`，`911524` 字节 |
+| `assets/audio/words/apple.mp3` | `200`，`audio/mpeg`，`10224` 字节 |
+| `sw.js` 版本 | `fwl-1397d497ed`（Cloudflare Linux 构建；与 Windows 本地构建的 `fwl-a4173e954f` 不同，属正常现象：版本号是文件内容哈希，构建平台不同会有细微差异） |
+
+### 10.5 日常迭代流程：改代码 → 推送 → 自动上线
+
+```mermaid
+flowchart TD
+  A["本地修改代码<br/>src/、index.html、assets/…"] --> B["本地自检（可选）<br/>npm run build / npm run serve"]
+  B --> C["提交<br/>git add -A && git commit -m '说明'"]
+  C --> D["推送<br/>git push origin main"]
+  D --> E["GitHub 收到 main 新提交"]
+  E --> F["Cloudflare Pages 检测到变更并开始构建"]
+  F --> G["npm clean-install → npm run build<br/>（esbuild 打包 app.js + 生成新 sw.js）"]
+  G --> H{"构建成功？"}
+  H -- "是" --> I["发布到 https://fairy-word-land.pages.dev/<br/>部署列表出现新的 Production 部署"]
+  H -- "否" --> J["保留上一个成功版本<br/>到部署详情查看构建日志"]
+```
+
+**第 1 步：本地修改并自检**
+
+```bash
+npm run build     # 重新打包 assets/app.js 并生成新的 sw.js
+npm run serve     # 本地预览 http://localhost:8080
+# 可选：自动化检查
+node tools/interact.mjs   # 交互回归（38 项）
+node tools/p0.mjs         # P0 检查（20 项）
+node tools/p1.mjs         # P1 检查（29 项）
+```
+
+**第 2 步：提交并推送**
+
+```bash
+git status                  # 确认改动文件
+git add -A
+git commit -m "feat: 描述这次改动"
+git push origin main
+```
+
+**第 3 步：查看自动构建**
+
+1. 推送完成后几秒内，Cloudflare 自动开始构建，通常 15–40 秒完成。
+2. 打开 Workers 和 Pages → `fairy-word-land` → **部署**，列表最上方出现新的 `Production` 部署：`main <短哈希>` + 提交信息。
+3. 点 **Details** 进入部署详细信息，查看「状态」与「构建日志」；状态为 `success` 即发布成功。
+
+**第 4 步：手机端拿到新版本**
+
+- 每次构建都会生成新的 `sw.js` 版本号（`fwl-<内容哈希>`）。手机联网后打开游戏，新 Service Worker 会自动安装并接管，清理旧缓存、拉取新资源。
+- 如果手机打开仍是旧画面，下拉刷新一次或关掉重开即可；一直离线的设备会继续用旧缓存，联网后再更新。
+
+### 10.6 触发重新部署的方式一览
+
+| 触发方式 | 操作 | 结果 |
+| --- | --- | --- |
+| 推送 `main` 分支 | `git push origin main` | 触发**生产部署**，更新 <https://fairy-word-land.pages.dev/> |
+| 推送其他分支 | `git push origin feature-xxx` | 触发**预览部署**，得到 `https://<短哈希>.fairy-word-land.pages.dev`，不影响生产 |
+| 控制台重试 / 回滚 | 部署详情页右上角「管理部署」 | 对同一次提交重试构建，或把生产切回某个历史部署 |
+| 手动创建部署 | 项目页右上角「创建部署」 | 手动触发一次部署（也可继续上传 zip） |
+| 部署挂钩（可选） | 设置 → 部署挂钩 → 创建 URL，外部 `curl -X POST <URL>` | 由外部系统触发重新部署 |
+| 直接上传 zip（原方式） | 项目页「创建部署」上传 `fairy-word-land-pwa.zip` | 仍然可用，作为应急通道 |
+
+### 10.7 其他常用设置与回退
+
+- **自动部署开关**：设置 → 构建 → 分支控制 → 自动部署。关闭后 push 不再自动构建，需要手动创建部署。
+- **构建监视路径**：设置 → 构建 → 构建监视路径。默认 `*`（任意文件变化都触发）；可改为 `src/*`、`assets/*`、`index.html` 等，避免只改文档也触发构建。
+- **生产分支**：设置 → 构建 → 分支控制 → 生产分支，可改为其他分支。
+- **构建缓存**：默认已禁用；本项目构建仅约 0.1 秒，可不启用。
+- **断开 Git 连接**：设置 → 构建 → Git 存储库 → 断开，即回到纯「直接上传 zip」模式；已有部署与 `fairy-word-land.pages.dev` 域名保留。
+
+### 10.8 两种部署方式对照
+
+| 对照项 | 直接上传 zip（第 1–8 章，原有方式） | GitHub 自动构建（本章新增） |
+| --- | --- | --- |
+| 触发方式 | 本地 `npm run pack` 后手动上传 zip | `git push origin main` 自动触发 |
+| 本地是否需要构建 | 需要（`npm run pack` 生成 zip） | 不需要，Cloudflare 构建环境执行 `npm run build` |
+| 构建产物 | `fairy-word-land-pwa.zip`（568 个文件） | 仓库根目录（构建后 `assets/app.js`、`sw.js` 更新） |
+| 线上地址 | `https://fairy-word-land.pages.dev/` | 同一个地址 |
+| 预览部署 | 无 | 非 `main` 分支自动生成预览地址 |
+| 适用场景 | 应急发布、离线分发 zip、无 Git 环境 | 日常迭代、多人协作、每次提交可追溯可回滚 |
+
+## 11. 本次 GitHub 相关提交记录
+
+| 提交 | 说明 |
+| --- | --- |
+| `7c4175d` | `feat: 童话英语乐园 PWA 首次提交（3D 童话世界 + 离线音频 + PWA）`（604 个文件） |
+| `911a161` | `chore: 指定 Node 22 运行环境（Cloudflare Pages 构建用）`；连接 Git 后由此提交触发首次自动构建，`success`，15s，线上 `sw.js` 版本 `fwl-1397d497ed` |
+| 后续文档提交 | `docs: 新增 GitHub 上传与 Cloudflare 自动部署章节`（本节内容，推送后同样会自动构建部署） |
