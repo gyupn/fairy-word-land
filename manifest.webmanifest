@@ -1,0 +1,19 @@
+{
+  "name": "童话英语乐园 · Fairy Word Land",
+  "short_name": "童话英语",
+  "description": "面向低龄宝宝的 3D 互动英语启蒙世界：点物品说英语，双击人物聊聊天，听音找物复习。",
+  "lang": "zh-CN",
+  "dir": "ltr",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#8fd8ff",
+  "theme_color": "#8fd8ff",
+  "categories": ["education", "kids", "games"],
+  "icons": [
+    { "src": "assets/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "assets/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "assets/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

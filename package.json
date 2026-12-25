@@ -1,0 +1,29 @@
+{
+  "name": "fairy-word-land",
+  "version": "1.0.0",
+  "private": true,
+  "description": "童话英语乐园：面向低龄宝宝的 3D 互动英语启蒙世界（手机 / 平板适配）",
+  "scripts": {
+    "build": "node build.mjs",
+    "watch": "node build.mjs --watch",
+    "serve": "node server.mjs",
+    "start": "node build.mjs && node server.mjs",
+    "test": "node tools/interact.mjs",
+    "pack": "node build.mjs && python tools/pack.py"
+  },
+  "keywords": [
+    "kids",
+    "english",
+    "3d",
+    "three.js",
+    "education"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "three": "^0.170.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.24.0",
+    "playwright-core": "^1.66.1"
+  }
+}

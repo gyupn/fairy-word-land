@@ -1,0 +1,503 @@
+// 构建童话世界：天空、地面、装饰、物品实例化与环境动画
+import * as THREE from 'three';
+import { TAU, makeRng, geo, mat, part, group, addBlobShadow, addChatBubble, mergeStatic } from './core.js';
+import { ITEMS, makePicnicBlanket } from './layout.js';
+import {
+  makeTree, makeTreeLow, makeCloud, makeSun, makeRainbow, makeHills, makePlane, makeGrassTuft, makeBush, makeRock,
+} from './props.js';
+import { buildPerson } from './person.js';
+
+// 可活动半径（世界边界）
+export const WORLD_RADIUS = 42.5;
+
+function makeGroundTexture() {
+  const size = 1024;
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#8ed269';
+  ctx.fillRect(0, 0, size, size);
+  const rng = makeRng(77);
+  // 大块柔和的深浅变化
+  for (let i = 0; i < 130; i++) {
+    const x = rng() * size;
+    const y = rng() * size;
+    const r = 36 + rng() * 80;
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+    const light = rng() > 0.5;
+    g.addColorStop(0, light ? 'rgba(170,228,120,0.3)' : 'rgba(104,190,92,0.26)');
+    g.addColorStop(1, 'rgba(140,210,105,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, TAU);
+    ctx.fill();
+  }
+  // 细小草点
+  for (let i = 0; i < 7600; i++) {
+    const x = rng() * size;
+    const y = rng() * size;
+    const r = 0.9 + rng() * 2.8;
+    const cols = ['rgba(180,235,130,0.5)', 'rgba(110,195,95,0.45)', 'rgba(200,240,140,0.4)', 'rgba(96,180,90,0.35)'];
+    ctx.fillStyle = cols[(rng() * cols.length) | 0];
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, TAU);
+    ctx.fill();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+function makeSkyDome() {
+  const uniforms = {
+    top: { value: new THREE.Color(0x6cc4ff) },
+    mid: { value: new THREE.Color(0xb9e7ff) },
+    bottom: { value: new THREE.Color(0xffeef4) },
+  };
+  const m = new THREE.ShaderMaterial({
+    uniforms,
+    side: THREE.BackSide,
+    depthWrite: false,
+    fog: false,
+    vertexShader: `varying vec3 vPos; void main(){ vPos = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: `uniform vec3 top; uniform vec3 mid; uniform vec3 bottom; varying vec3 vPos;
+      void main(){ float h = normalize(vPos).y; vec3 c = h > 0.0 ? mix(mid, top, pow(h, 0.75)) : mix(mid, bottom, pow(-h, 0.6)); gl_FragColor = vec4(c, 1.0); }`,
+  });
+  const mesh = new THREE.Mesh(new THREE.SphereGeometry(240, 24, 16), m);
+  mesh.renderOrder = -10;
+  mesh.frustumCulled = false;
+  return mesh;
+}
+
+// 主要小路（也用于装饰草簇避让）
+const PATHS = [
+  [0, 9.6, 0, 5.2, 2.2],
+  [5.8, -0.6, 14.8, -2.2, 2.0],
+  [-5.8, 0.2, -8.6, 2.2, 2.0],
+  [0.6, 5.4, 3.2, 11.4, 2.0],
+  [3.2, 11.4, 9.0, 11.6, 1.8],
+  [14.8, -2.2, 15.2, 4.6, 1.8],
+  // 野餐区 → 游乐场
+  [10.5, 16.5, 16.5, 18.5, 1.8],
+  [16.5, 18.5, 21.5, 24.5, 1.8],
+  // 池塘 → 小镇
+  [-11.0, 8.0, -21.0, 16.5, 2.0],
+  // 森林 → 露营区
+  [-15.0, -15.5, -23.0, -22.5, 2.0],
+  // 农场 → 运动场
+  [23.8, -10.5, 27.5, -18.2, 1.8],
+];
+
+// 不需要撒草/小花的硬质铺装区域
+const CLEAR = [
+  { x: 0, z: -0.6, r: 7.0 },
+  { x: 4.6, z: 14.5, r: 3.5 },
+  { x: -26, z: 21, r: 8.8 },
+  { x: 27, z: 27, rx: 9.4, rz: 7.4 },
+  { x: 29, z: -23, rx: 10.0, rz: 7.6 },
+  { x: -25.5, z: -26.5, r: 5.5 },
+];
+
+function inClear(x, z) {
+  // 池塘
+  if (((x + 15) / 7.4) ** 2 + ((z - 4.6) / 5.3) ** 2 < 1) return true;
+  for (const c of CLEAR) {
+    if (c.r) {
+      if (Math.hypot(x - c.x, z - c.z) < c.r) return true;
+    } else if (((x - c.x) / c.rx) ** 2 + ((z - c.z) / c.rz) ** 2 < 1) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function nearPath(x, z) {
+  for (const [x1, z1, x2, z2, w] of PATHS) {
+    const dx = x2 - x1;
+    const dz = z2 - z1;
+    const len2 = dx * dx + dz * dz;
+    let t = ((x - x1) * dx + (z - z1) * dz) / len2;
+    t = Math.max(0, Math.min(1, t));
+    if (Math.hypot(x - (x1 + dx * t), z - (z1 + dz * t)) < w / 2 + 0.35) return true;
+  }
+  return false;
+}
+
+export function buildWorld(scene) {
+  const rng = makeRng(20261225);
+  const items = [];
+  const colliders = [];
+  const tickers = [];
+  const holderRoot = group('items');
+
+  scene.fog = new THREE.Fog(0xcdeaff, 68, 200);
+
+  // ---------------------------------------------------------- 灯光
+  const hemi = new THREE.HemisphereLight(0xfff7e8, 0x8fc98a, 1.35);
+  scene.add(hemi);
+  const sunLight = new THREE.DirectionalLight(0xfff2d8, 1.9);
+  sunLight.position.set(18, 30, 14);
+  scene.add(sunLight);
+  const rim = new THREE.DirectionalLight(0xbfe0ff, 0.55);
+  rim.position.set(-20, 12, -18);
+  scene.add(rim);
+
+  // ---------------------------------------------------------- 天空
+  scene.add(makeSkyDome());
+
+  const sun = makeSun();
+  sun.position.set(50, 54, -112);
+  sun.scale.setScalar(2.1);
+  sun.traverse((o) => { if (o.material) o.material.fog = false; });
+  scene.add(sun);
+
+  // 彩虹（北侧森林上空）
+  const rainbow = makeRainbow(30);
+  rainbow.position.set(-22, 7, -98);
+  rainbow.rotation.y = 0.12;
+  scene.add(rainbow);
+
+  // 远山
+  const hills = makeHills();
+  mergeStatic(hills);
+  scene.add(hills);
+
+  // 云朵
+  const clouds = [];
+  for (let i = 0; i < 12; i++) {
+    const c = makeCloud();
+    c.position.set(-95 + rng() * 190, 24 + rng() * 12, -112 + rng() * 78);
+    const s = 1.5 + rng() * 1.5;
+    c.scale.setScalar(s);
+    c.userData.speed = 0.5 + rng() * 0.6;
+    mergeStatic(c);
+    c.traverse((o) => { if (o.material) o.material.fog = false; });
+    scene.add(c);
+    clouds.push(c);
+  }
+
+  // 飞机
+  const plane = makePlane();
+  plane.scale.setScalar(1.9);
+  scene.add(plane);
+  tickers.push((t, dt) => plane.userData.anim(t, dt));
+
+  // ---------------------------------------------------------- 地面
+  const ground = new THREE.Mesh(
+    geo('groundDisc', () => new THREE.CircleGeometry(69, 88)),
+    new THREE.MeshLambertMaterial({ map: makeGroundTexture() })
+  );
+  ground.rotation.x = -Math.PI / 2;
+  scene.add(ground);
+
+  // 中央广场
+  const plaza = new THREE.Mesh(geo('plazaDisc', () => new THREE.CircleGeometry(6.4, 48)), mat(0xf7e6c4));
+  plaza.rotation.x = -Math.PI / 2;
+  plaza.position.set(0, 0.02, -0.6);
+  scene.add(plaza);
+  const plazaRing = new THREE.Mesh(geo('plazaRing', () => new THREE.RingGeometry(5.5, 6.4, 48)), mat(0xecd3a6));
+  plazaRing.rotation.x = -Math.PI / 2;
+  plazaRing.position.set(0, 0.03, -0.6);
+  scene.add(plazaRing);
+  const plazaInner = new THREE.Mesh(geo('plazaInner', () => new THREE.RingGeometry(2.6, 3.1, 40)), mat(0xf2d9b0));
+  plazaInner.rotation.x = -Math.PI / 2;
+  plazaInner.position.set(0, 0.035, -0.6);
+  scene.add(plazaInner);
+
+  // 小镇广场（西南）
+  const townPlaza = new THREE.Mesh(geo('disc'), mat(0xf4e4c9));
+  townPlaza.rotation.x = -Math.PI / 2;
+  townPlaza.scale.set(8.4, 8.4, 1);
+  townPlaza.position.set(-26, 0.02, 21);
+  scene.add(townPlaza);
+  const townRing = new THREE.Mesh(geo('plazaRing'), mat(0xe8d2ac));
+  townRing.rotation.x = -Math.PI / 2;
+  townRing.scale.set(8.4 / 6.4, 8.4 / 6.4, 1);
+  townRing.position.set(-26, 0.03, 21);
+  scene.add(townRing);
+
+  // 游乐场沙地（东南）
+  const sandPit = new THREE.Mesh(geo('disc'), mat(0xf7e3b8));
+  sandPit.rotation.x = -Math.PI / 2;
+  sandPit.scale.set(9.0, 7.0, 1);
+  sandPit.position.set(27, 0.02, 27);
+  scene.add(sandPit);
+  const sandEdge = new THREE.Mesh(geo('plazaRing'), mat(0xecd39f));
+  sandEdge.rotation.x = -Math.PI / 2;
+  sandEdge.scale.set(9.0 / 6.4, 7.0 / 6.4, 1);
+  sandEdge.position.set(27, 0.03, 27);
+  scene.add(sandEdge);
+
+  // 运动场（东北）
+  const field = new THREE.Mesh(geo('disc'), mat(0x7fd08a));
+  field.rotation.x = -Math.PI / 2;
+  field.scale.set(9.6, 7.2, 1);
+  field.position.set(29, 0.02, -23);
+  scene.add(field);
+  const fieldLineGeo = geo('fieldLine', () => new THREE.RingGeometry(0.93, 1, 60));
+  const fieldLine = new THREE.Mesh(fieldLineGeo, mat(0xffffff));
+  fieldLine.rotation.x = -Math.PI / 2;
+  fieldLine.scale.set(9.1, 6.7, 1);
+  fieldLine.position.set(29, 0.032, -23);
+  scene.add(fieldLine);
+  const fieldMid = new THREE.Mesh(geo('box'), mat(0xffffff));
+  fieldMid.scale.set(0.12, 0.02, 13.4);
+  fieldMid.position.set(29, 0.032, -23);
+  scene.add(fieldMid);
+  const fieldCenter = new THREE.Mesh(fieldLineGeo, mat(0xffffff));
+  fieldCenter.rotation.x = -Math.PI / 2;
+  fieldCenter.scale.set(1.9, 1.9, 1);
+  fieldCenter.position.set(29, 0.036, -23);
+  scene.add(fieldCenter);
+
+  // 小路
+  const pathMat = mat(0xf3dcae);
+  for (const [x1, z1, x2, z2, width = 2.0] of PATHS) {
+    const dx = x2 - x1;
+    const dz = z2 - z1;
+    const len = Math.hypot(dx, dz);
+    const p = new THREE.Mesh(geo('disc'), pathMat);
+    p.rotation.x = -Math.PI / 2;
+    p.rotation.z = Math.atan2(dx, dz) - Math.PI / 2;
+    p.scale.set(len / 2 + width / 2, width / 2, 1);
+    p.position.set((x1 + x2) / 2, 0.022, (z1 + z2) / 2);
+    scene.add(p);
+  }
+
+  // 野餐毯
+  const blanket = makePicnicBlanket();
+  blanket.position.set(4.6, 0.03, 14.5);
+  blanket.scale.set(1.25, 1, 1.12);
+  scene.add(blanket);
+
+  // ---------------------------------------------------------- 物品实例化
+  for (const data of ITEMS) {
+    const holder = group(`item_${data.id}`);
+    let obj;
+    if (data.kind === 'npc') {
+      obj = buildPerson(data.npc).group;
+    } else {
+      obj = data.make();
+    }
+    obj.userData.home = { x: 0, y: 0, z: 0 };
+    obj.userData.phase = data.phase;
+    mergeStatic(obj);
+    holder.add(obj);
+    holder.position.set(data.x, data.y, data.z);
+    holder.rotation.y = data.ry;
+    holder.scale.setScalar(data.scale);
+    holderRoot.add(holder);
+
+    const item = {
+      data, holder, obj,
+      baseX: data.x, baseY: data.y, baseZ: data.z,
+      baseScale: data.scale, baseRy: data.ry,
+      pulseT: -1,
+      anim: obj.userData.anim || null,
+      bubble: null,
+      bubbleY: 0,
+    };
+    holder.userData.item = item;
+    obj.traverse((o) => { o.userData.owner = item; });
+    items.push(item);
+
+    if (data.kind === 'npc') {
+      // 头顶"可聊天"气泡（缩放后保持世界大小一致）
+      const b = addChatBubble(holder, 1.98 + 0.55 / data.scale, 0.58 / data.scale);
+      item.bubble = b;
+      item.bubbleY = b.position.y;
+    }
+    if (data.shadow > 0) {
+      addBlobShadow(holder, data.shadow / data.scale, 0.035 / data.scale, 0.5);
+    }
+    if (data.collide > 0) {
+      colliders.push({ x: data.x, z: data.z, r: data.collide });
+    }
+  }
+  scene.add(holderRoot);
+
+  // ---------------------------------------------------------- 装饰：草簇、小花、石头、灌木
+  // 按"内圈 4 块 + 中圈 8 扇区 + 外圈 8 扇区"分块合并：既减少 draw call，又让视锥剔除真正生效
+  const INNER = 4;
+  const OUTER = 8;
+  const decoRoot = group('deco');
+  const innerGroups = Array.from({ length: INNER }, (_, i) => group('decoIn' + i));
+  const midGroups = Array.from({ length: OUTER }, (_, i) => group('decoMid' + i));
+  const outerGroups = Array.from({ length: OUTER }, (_, i) => group('decoOut' + i));
+  const decoGroups = [...innerGroups, ...midGroups, ...outerGroups];
+  decoGroups.forEach((g) => decoRoot.add(g));
+  scene.add(decoRoot);
+  const sectorFor = (x, z) => {
+    const r = Math.hypot(x, z);
+    let a = Math.atan2(z, x);
+    if (a < 0) a += TAU;
+    if (r < 22) return innerGroups[Math.min(INNER - 1, Math.floor((a / TAU) * INNER))];
+    const s = Math.min(OUTER - 1, Math.floor((a / TAU) * OUTER));
+    return r < 42 ? midGroups[s] : outerGroups[s];
+  };
+  const isBlocked = (x, z, pad = 0) => {
+    for (const c of colliders) {
+      if (Math.hypot(x - c.x, z - c.z) < c.r + pad) return true;
+    }
+    return false;
+  };
+
+  const tuftProto = makeGrassTuft();
+  for (let i = 0; i < 400; i++) {
+    const a = rng() * TAU;
+    const r = 2 + Math.sqrt(rng()) * 43;
+    const x = Math.cos(a) * r;
+    const z = Math.sin(a) * r;
+    if (isBlocked(x, z, 0.5) || inClear(x, z) || nearPath(x, z)) continue;
+    const t = tuftProto.clone();
+    t.position.set(x, 0, z);
+    t.rotation.y = rng() * TAU;
+    t.scale.setScalar(0.8 + rng() * 0.7);
+    sectorFor(x, z).add(t);
+  }
+  // 装饰小花点
+  const dotCols = [0xffd166, 0xff9ec4, 0xffffff, 0xb39ddb];
+  for (let i = 0; i < 150; i++) {
+    const a = rng() * TAU;
+    const r = 4 + Math.sqrt(rng()) * 40;
+    const x = Math.cos(a) * r;
+    const z = Math.sin(a) * r;
+    if (isBlocked(x, z, 0.6) || inClear(x, z) || nearPath(x, z)) continue;
+    const sec = sectorFor(x, z);
+    part(sec, 'sphere', dotCols[i % dotCols.length], [x, 0.07, z], { s: [0.11, 0.05, 0.11] });
+    part(sec, 'sphere', 0xfff3b0, [x, 0.1, z], { s: 0.045 });
+  }
+  // 池塘石头围边
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * TAU + 0.2;
+    const x = -15 + Math.cos(a) * 7.15;
+    const z = 4.6 + Math.sin(a) * 5.05;
+    const sc = 0.24 + rng() * 0.15;
+    part(sectorFor(x, z), 'dodec', i % 2 ? 0xc2ccd6 : 0xaeb9c4, [x, sc * 0.32, z], { s: [sc * 1.35, sc, sc * 1.15], r: [rng() * 0.5, rng() * 3, rng() * 0.3] });
+  }
+  // 外围灌木与石头（活动范围之外）
+  for (let i = 0; i < 66; i++) {
+    const a = (i / 66) * TAU + rng() * 0.08;
+    const r = 54.2 + rng() * 2.2;
+    const x = Math.cos(a) * r;
+    const z = Math.sin(a) * r;
+    const b = rng() > 0.3 ? makeBush() : makeRock();
+    b.position.set(x, 0, z);
+    b.rotation.y = rng() * TAU;
+    b.scale.setScalar(1.4 + rng() * 1.0);
+    sectorFor(x, z).add(b);
+  }
+  // 边界树环
+  for (let i = 0; i < 96; i++) {
+    const a = (i / 96) * TAU + (rng() - 0.5) * 0.06;
+    const r = 57.4 + rng() * 3.2;
+    const x = Math.cos(a) * r;
+    const z = Math.sin(a) * r;
+    const kinds = ['round', 'pine', 'round', 'pine', 'apple', 'blossom'];
+    const t = makeTreeLow(kinds[(rng() * kinds.length) | 0]);
+    t.position.set(x, 0, z);
+    t.rotation.y = rng() * TAU;
+    t.scale.setScalar(1.5 + rng() * 0.7);
+    sectorFor(x, z).add(t);
+  }
+  // 每个扇区单独合并成一个网格：视野内通常只渲染 2~4 个扇区，其余被视锥剔除
+  const decoMeshes = [];
+  for (const g of decoGroups) {
+    const m = mergeStatic(g);
+    if (m) decoMeshes.push(m);
+  }
+
+  // ---------------------------------------------------------- 点击扩散光环池
+  const rings = [];
+  for (let i = 0; i < 6; i++) {
+    const m = new THREE.Mesh(
+      geo('fxRing', () => new THREE.RingGeometry(0.72, 1, 36)),
+      new THREE.MeshBasicMaterial({ color: 0xfff3b0, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide })
+    );
+    m.rotation.x = -Math.PI / 2;
+    m.visible = false;
+    m.renderOrder = 5;
+    scene.add(m);
+    rings.push({ mesh: m, t: 1, dur: 0.7, size: 1.6 });
+  }
+  let ringIdx = 0;
+  const spawnRing = (x, y, z, size = 1.6, color = 0xfff3b0) => {
+    const r = rings[ringIdx++ % rings.length];
+    r.mesh.position.set(x, Math.max(y, 0.08), z);
+    r.mesh.material.color.set(color);
+    r.mesh.visible = true;
+    r.t = 0;
+    r.size = size;
+  };
+
+  // ---------------------------------------------------------- 距离剔除（小物品离角色过远时隐藏，减少绘制）
+  const culling = { x: 0, z: 0, keep: new Set() };
+  let cullAcc = 1;
+  const runCulling = () => {
+    for (const it of items) {
+      if (it.data.kind === 'npc') { it.holder.visible = true; continue; }
+      const small = it.radius <= 1.05 && (it.data.shadow || 0) <= 0.8;
+      if (!small) { it.holder.visible = true; continue; }
+      if (culling.keep.has(it)) { it.holder.visible = true; continue; }
+      const d = Math.hypot(it.baseX - culling.x, it.baseZ - culling.z);
+      it.holder.visible = d <= 34;
+    }
+  };
+
+  // ---------------------------------------------------------- 每帧更新
+  const tick = (t, dt) => {
+    cullAcc += dt;
+    if (cullAcc >= 0.4) {
+      cullAcc = 0;
+      runCulling();
+    }
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i];
+      if (it.anim) it.anim(t, dt, it.obj);
+      // 对话气泡轻微浮动
+      if (it.bubble) {
+        it.bubble.position.y = it.bubbleY + (Math.sin(t * 2.2 + i * 1.3) * 0.05) / it.data.scale;
+      }
+      // 点击弹跳
+      if (it.pulseT >= 0) {
+        it.pulseT += dt;
+        const p = it.pulseT / 0.62;
+        if (p >= 1) {
+          it.pulseT = -1;
+          it.holder.position.y = it.baseY;
+          it.holder.scale.setScalar(it.baseScale);
+          it.holder.rotation.z = 0;
+        } else {
+          const jump = Math.abs(Math.sin(p * Math.PI * 2)) * (1 - p * 0.75) * 0.42;
+          it.holder.position.y = it.baseY + jump;
+          const s = 1 + Math.sin(p * Math.PI) * 0.1;
+          it.holder.scale.setScalar(it.baseScale * s);
+          it.holder.rotation.z = Math.sin(p * Math.PI * 3) * 0.07 * (1 - p);
+        }
+      }
+    }
+    for (const c of clouds) {
+      c.position.x += c.userData.speed * dt;
+      if (c.position.x > 105) c.position.x = -105;
+    }
+    for (const r of rings) {
+      if (r.t >= 1) { if (r.mesh.visible) r.mesh.visible = false; continue; }
+      r.t = Math.min(1, r.t + dt / r.dur);
+      const e = 1 - Math.pow(1 - r.t, 3);
+      const s = 0.5 + e * r.size;
+      r.mesh.scale.set(s, s, 1);
+      r.mesh.material.opacity = (1 - r.t) * 0.85;
+    }
+    for (const fn of tickers) fn(t, dt);
+  };
+
+  return {
+    items, colliders, tick, spawnRing, holderRoot, decoMeshes, culling,
+    bounds: WORLD_RADIUS,
+    pulseItem(item) {
+      item.pulseT = 0;
+      spawnRing(item.baseX, 0.1, item.baseZ, Math.max(1.2, (item.data.shadow || 0.7) * 1.6), 0xfff0a8);
+    },
+  };
+}

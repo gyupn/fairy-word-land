@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#8fd8ff" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="description" content="童话英语乐园：面向低龄宝宝的 3D 互动英语启蒙世界，自由行走、点击物品听英语发音、双击人物学说场景对话。" />
+  <title>童话英语乐园 · Fairy Word Land</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌈</text></svg>" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="./assets/icons/apple-touch-icon.png" />
+  <meta name="apple-mobile-web-app-title" content="童话英语" />
+  <link rel="stylesheet" href="./src/style.css" />
+</head>
+<body>
+  <div id="app">
+    <canvas id="scene"></canvas>
+    <div class="scene-tint" aria-hidden="true"></div>
+
+    <!-- 加载屏 -->
+    <div id="loading" class="overlay">
+      <div class="loader-card">
+        <div class="loader-emoji">🌈</div>
+        <div class="loader-title">童话英语乐园</div>
+        <div class="loader-bar"><i></i></div>
+        <div class="loader-tip">正在搭建童话世界…</div>
+      </div>
+    </div>
+
+    <!-- 首页 -->
+    <section id="home" class="screen hidden">
+      <div class="home-deco d1">☁️</div>
+      <div class="home-deco d2">🎈</div>
+      <div class="home-deco d3">🦋</div>
+      <div class="home-card">
+        <div class="home-badge">3D 互动英语启蒙</div>
+        <h1 class="home-title">童话英语乐园</h1>
+        <p class="home-sub">Fairy Word Land</p>
+        <p class="home-desc">走进会说话的童话世界：点物品说英语，双击人物聊聊天</p>
+        <div class="home-features">
+          <span><i>🧸</i>120+ 生活单词</span>
+          <span><i>🚶</i>自由行走探索</span>
+          <span><i>🎨</i>定制专属角色</span>
+          <span><i>💬</i>20 位人物对话</span>
+        </div>
+        <button id="btnStart" class="btn btn-primary btn-xl">开始探险</button>
+        <p class="home-hint">手机、平板都能玩 · 建议开启声音</p>
+        <div id="installTip" class="install-tip hidden">
+          <span class="it-icon">📲</span>
+          <span class="it-text" id="installText">安装到手机桌面，离线也能玩</span>
+          <button id="btnInstall" class="btn btn-soft btn-install">安装</button>
+          <button id="installClose" class="it-close" aria-label="不再提示">✕</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 角色创建 -->
+    <section id="creator" class="screen hidden">
+      <div class="creator-wrap">
+        <div class="creator-stage">
+          <div class="stage-head">
+            <span class="stage-tag">✨ 我的专属形象</span>
+            <button id="btnRandom" class="chip-btn">🎲 随机搭配</button>
+          </div>
+          <canvas id="avatarCanvas"></canvas>
+          <div class="stage-name" id="avatarName">小探险家</div>
+          <div class="stage-tip">拖动下方选项，看看我的新造型！</div>
+        </div>
+        <div class="creator-panel">
+          <div class="panel-head">
+            <h2 class="panel-title">打造你的角色</h2>
+            <p class="panel-sub">选一选，马上变身出发</p>
+          </div>
+          <div class="option-groups">
+            <div class="opt-group"><span class="opt-label">肤色</span><div class="opt-row" id="optSkin"></div></div>
+            <div class="opt-group"><span class="opt-label">发型</span><div class="opt-row" id="optHair"></div></div>
+            <div class="opt-group"><span class="opt-label">发色</span><div class="opt-row" id="optHairColor"></div></div>
+            <div class="opt-group"><span class="opt-label">上衣</span><div class="opt-row" id="optShirt"></div></div>
+            <div class="opt-group"><span class="opt-label">下装</span><div class="opt-row" id="optPants"></div></div>
+            <div class="opt-group"><span class="opt-label">头饰</span><div class="opt-row" id="optHat"></div></div>
+            <div class="opt-group"><span class="opt-label">头饰颜色</span><div class="opt-row" id="optHatColor"></div></div>
+            <div class="opt-group"><span class="opt-label">穿搭</span><div class="opt-row" id="optSkirt"></div></div>
+          </div>
+          <div class="creator-actions">
+            <button id="btnBackHome" class="btn btn-ghost">返回</button>
+            <button id="btnGo" class="btn btn-primary btn-lg">出发去探险！</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 世界内 HUD -->
+    <div id="hud" class="hidden">
+      <div class="hud-topleft">
+        <button id="btnCollectionTop" class="pill pill-star" aria-label="打开单词本">
+          <span class="pill-icon">⭐</span><span id="starCount">0</span><span class="pill-label">已收集</span>
+        </button>
+      </div>
+      <div class="hud-topright">
+        <button id="btnSettings" class="icon-btn" aria-label="设置">⚙️</button>
+      </div>
+
+      <div id="wordCard" class="word-card" aria-live="polite">
+        <div class="wc-main">
+          <div class="wc-emoji" id="wcEmoji">🌳</div>
+          <div class="wc-text">
+            <div class="wc-en" id="wcEn">tree</div>
+            <div class="wc-meta"><span class="wc-ipa" id="wcIpa">/triː/</span><span class="wc-zh" id="wcZh">树</span></div>
+          </div>
+          <button id="btnRepeat" class="wc-speaker" aria-label="再听一次">🔊</button>
+        </div>
+        <div class="wc-tools">
+          <button id="btnSpell" class="wc-tool" aria-label="字母拼读"><b>🔤</b>拼读</button>
+          <button id="btnRate" class="wc-tool" aria-label="切换语速"><b id="rateIcon">🐢</b><span id="rateLabel">慢速</span></button>
+          <button id="btnRecord" class="wc-tool" aria-label="跟读录音"><b>🎤</b>跟读</button>
+        </div>
+      </div>
+
+      <div id="hint" class="hint">拖动左下角摇杆走路，点一点物品听英语，双击人物聊聊天</div>
+
+      <!-- 任务条（听音找物） -->
+      <div id="questBar" class="quest-bar hidden">
+        <div class="qb-icon">🎯</div>
+        <div class="qb-text">
+          <div class="qb-title">找一找</div>
+          <div class="qb-sub" id="qbSub">听一听，找到它！</div>
+        </div>
+        <button id="qbRepeat" class="qb-btn" aria-label="再听一次题目">🔊</button>
+        <div class="qb-dots" id="qbDots"></div>
+        <button id="qbClose" class="qb-close" aria-label="结束任务">✕</button>
+      </div>
+
+      <!-- 目标方向指示器 -->
+      <div id="pointer" class="pointer hidden">
+        <div class="ptr-arrow-wrap" id="ptrArrow"><span>➤</span></div>
+        <div class="ptr-dist" id="ptrDist">12m</div>
+      </div>
+
+      <!-- 新手引导 -->
+      <div id="tutorial" class="tutorial hidden">
+        <div class="tut-steps" id="tutSteps"><i class="on"></i><i></i><i></i></div>
+        <div class="tut-text" id="tutText">推一推左下角的小摇杆，带我走一走～</div>
+        <div class="tut-hand" id="tutHand">👆</div>
+        <button id="tutSkip" class="tut-skip">跳过引导</button>
+      </div>
+
+      <!-- 人物对话卡（双击人物弹出） -->
+      <div id="dialogue" class="dialogue" aria-live="polite">
+        <div class="dlg-avatar" id="dlgEmoji">👩</div>
+        <div class="dlg-body">
+          <div class="dlg-who"><span class="dlg-name" id="dlgName">Mom</span><span class="dlg-zh-name" id="dlgNameZh">妈妈</span></div>
+          <div class="dlg-en" id="dlgEn">Hello!</div>
+          <div class="dlg-zh" id="dlgZh">你好！</div>
+          <div class="dlg-options" id="dlgOptions"></div>
+          <div class="dlg-exchange" id="dlgExchange"></div>
+        </div>
+        <div class="dlg-actions">
+          <button id="btnDlgRepeat" class="dlg-btn" aria-label="再听一次">🔊</button>
+          <button id="btnDlgRecord" class="dlg-btn dlg-rec" aria-label="跟读录音">🎤</button>
+          <button id="btnDlgClose" class="dlg-btn dlg-close" aria-label="关闭">✕</button>
+        </div>
+      </div>
+
+      <!-- 跟读录音条 -->
+      <div id="recBar" class="rec-bar">
+        <span class="rec-dot"></span>
+        <span class="rec-text" id="recText">🎤 录音中… 对着麦克风读一读</span>
+        <button id="recStop" class="rec-stop">■ 停止</button>
+      </div>
+
+      <div id="joystick" class="joystick" aria-label="移动摇杆">
+        <div class="joy-ring">
+          <span class="joy-arrow a1">▲</span><span class="joy-arrow a2">▼</span><span class="joy-arrow a3">◀</span><span class="joy-arrow a4">▶</span>
+        </div>
+        <div class="joy-knob" id="joyKnob"></div>
+      </div>
+
+      <div class="hud-bottomright">
+        <button id="btnQuest" class="round-btn round-btn-quest" aria-label="找一找任务">
+          <span class="rb-icon">🎯</span>
+        </button>
+        <button id="btnBook" class="round-btn" aria-label="打开单词本">
+          <span class="rb-icon">📖</span>
+          <em id="bookCount">0</em>
+        </button>
+      </div>
+    </div>
+
+    <!-- 任务完成奖励 -->
+    <div id="questDone" class="sheet hidden" role="dialog" aria-modal="true">
+      <div class="sheet-card quest-done-card">
+        <div class="qd-emoji" id="qdEmoji">🎉</div>
+        <h3 class="qd-title">太棒了！</h3>
+        <p class="qd-sub" id="qdSub">你完成了 3 个找一找任务</p>
+        <div class="qd-stickers" id="qdStickers"></div>
+        <div class="qd-actions">
+          <button id="qdAgain" class="btn btn-soft">🔁 再来一轮</button>
+          <button id="qdClose" class="btn btn-primary btn-lg">继续探险</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 单词本 -->
+    <div id="collection" class="sheet hidden" role="dialog" aria-modal="true">
+      <div class="sheet-card">
+        <div class="sheet-head">
+          <div>
+            <h3 class="sheet-title">📖 我的单词本</h3>
+            <p class="sheet-sub"><span id="colCount">0</span> / <span id="colTotal">0</span> 个单词 · 点单词再听一次</p>
+          </div>
+          <button class="close-btn" data-close="collection" aria-label="关闭">✕</button>
+        </div>
+        <div class="col-progress"><i id="colBar"></i></div>
+        <div class="col-tabs" id="colTabs"></div>
+        <div class="col-grid" id="colGrid"></div>
+      </div>
+    </div>
+
+    <!-- 家长门禁 -->
+    <div id="gate" class="sheet hidden" role="dialog" aria-modal="true">
+      <div class="sheet-card sheet-small gate-card">
+        <div class="gate-emoji">👨‍👩‍👧</div>
+        <h3 class="gate-title">家长验证</h3>
+        <p class="gate-sub">请家长帮忙算一算，答对后进入家长中心</p>
+        <div class="gate-q" id="gateQ">6 + 7 = ?</div>
+        <div class="gate-opts" id="gateOpts"></div>
+        <div class="gate-actions"><button id="gateCancel" class="btn btn-ghost">取消</button></div>
+      </div>
+    </div>
+
+    <!-- 家长中心（设置 + 学习报告） -->
+    <div id="settings" class="sheet hidden" role="dialog" aria-modal="true">
+      <div class="sheet-card sheet-parent">
+        <div class="sheet-head">
+          <div>
+            <h3 class="sheet-title">👨‍👩‍👧 家长中心</h3>
+            <p class="sheet-sub">学习报告与给爸爸妈妈的小开关</p>
+          </div>
+          <button class="close-btn" data-close="settings" aria-label="关闭">✕</button>
+        </div>
+        <div class="parent-scroll">
+          <div id="report" class="report"></div>
+          <div class="set-list">
+            <label class="set-row">
+              <span class="set-name">🔊 单词发音</span>
+              <span class="set-desc">点击物品时朗读英语</span>
+              <input type="checkbox" id="setVoice" class="switch" checked />
+            </label>
+            <label class="set-row">
+              <span class="set-name">🎵 背景音乐</span>
+              <span class="set-desc">轻柔的八音盒旋律</span>
+              <input type="checkbox" id="setMusic" class="switch" checked />
+            </label>
+            <label class="set-row">
+              <span class="set-name">✨ 互动音效</span>
+              <span class="set-desc">点击与收集的小音效</span>
+              <input type="checkbox" id="setSfx" class="switch" checked />
+            </label>
+            <label class="set-row">
+              <span class="set-name">🔋 省电模式</span>
+              <span class="set-desc">限制 30 帧，减少发热耗电</span>
+              <input type="checkbox" id="setLowPower" class="switch" />
+            </label>
+          </div>
+          <div class="set-actions">
+            <button id="btnResetPos" class="btn btn-soft">🏠 回到起点</button>
+            <button id="btnEditAvatar" class="btn btn-soft">🎨 重新装扮</button>
+            <button id="btnClear" class="btn btn-soft btn-danger">🧹 清空单词本</button>
+          </div>
+          <p class="set-note" id="voiceNote">单词与对话使用内置高清英语音频，缺少时自动使用系统语音。</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- WebGL 不可用 / 上下文丢失 -->
+    <div id="glError" class="gl-error hidden" role="alert">
+      <div class="gl-card">
+        <div class="gl-emoji" id="glEmoji">😢</div>
+        <h3 class="gl-title" id="glTitle">画面暂时走丢了</h3>
+        <p class="gl-sub" id="glSub">别担心，点一下下面的按钮就能回来。</p>
+        <button id="glReload" class="btn btn-primary btn-lg">🔄 重新加载</button>
+      </div>
+    </div>
+
+    <!-- 提示条 -->
+    <div id="toast" class="toast"></div>
+
+    <!-- 竖屏提示（首次进入时短暂出现） -->
+    <div id="rotateTip" class="rotate-tip hidden">
+      <span>🔄 横屏玩，世界更宽阔哦</span>
+    </div>
+  </div>
+
+  <script src="./assets/app.js"></script>
+</body>
+</html>

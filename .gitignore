@@ -1,0 +1,12 @@
+# 依赖与构建产物
+node_modules/
+
+# 打包产物（由 npm run pack 生成，不需要进仓库）
+*.zip
+
+# 自动化输出与工作区数据
+output/
+.workbuddy-ai/
+
+# 自动化截图（体积较大，按需本地生成）
+tools/shots/

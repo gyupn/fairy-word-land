@@ -1,0 +1,1586 @@
+// 入口：渲染器、状态机、输入、拾取发音、角色预览与主循环
+import * as THREE from 'three';
+import { buildWorld } from './world.js';
+import { Avatar } from './avatar.js';
+import { audio } from './audio.js';
+import { UI } from './ui.js';
+import { ITEMS, DIALOGUES } from './layout.js';
+import { buildPerson, DEFAULT_AVATAR, SKINS, HAIR_COLORS, HAIR_STYLES, SHIRT_COLORS, PANTS_COLORS, HATS, HAT_COLORS } from './person.js';
+import { Quest } from './quest.js';
+import { Tutorial } from './tutorial.js';
+import { NavGrid } from './nav.js';
+import { QUIZZES } from './quizzes.js';
+import { clamp, damp, makeRng } from './core.js';
+
+const SPAWN = { x: 0, z: 8.6 };
+const STORAGE_KEY = 'fairy-word-land-v1';
+const SPEED = 5.0;
+const AVATAR_RADIUS = 0.4;
+
+// ------------------------------------------------------------ 全局
+let renderer, scene, camera, world, avatar;
+let ui;
+let quest = null;
+let tutorial = null;
+let state = 'loading'; // loading | home | creator | world
+let goReset = true; // 点"出发"时是否回到出生点
+let lastTime = 0;
+let elapsed = 0;
+
+const camPos = new THREE.Vector3(0, 12, 26);
+const camLook = new THREE.Vector3(0, 2, 0);
+const camOffset = new THREE.Vector3(0, 9.2, 12.6);
+let camFov = 48;
+
+// 人物双击对话
+const lastNpcTap = { id: null, t: 0 };
+const dialogueIndex = new Map();
+let npcHintShown = false;
+
+// 动态分辨率（帧率过低时自动降低渲染倍率，保证流畅）
+let dprSteps = [];
+let dprIdx = 0;
+let perfAcc = 0;
+let perfFrames = 0;
+let perfCooldown = 0;
+let perfGood = 0;
+let lastFps = 60;
+let perfHudEl = null;
+let perfHudAcc = 0;
+const DEBUG_PERF = /[?&]debug=1/.test(window.location.search);
+
+// 输入
+const keys = new Set();
+const joy = { x: 0, y: 0 };
+let walkPath = null; // A* 寻路路点数组
+let walkIdx = 0;
+let nav = null;
+let stuckAcc = 0;
+let stuckX = 0;
+let stuckZ = 0;
+let stuckCount = 0;
+const velocity = { x: 0, z: 0 };
+let speedNow = 0;
+
+// 存档
+const saved = loadSave();
+let avatarCfg = { ...DEFAULT_AVATAR, ...(saved.avatar || {}) };
+const learned = new Set(Array.isArray(saved.learned) ? saved.learned : []);
+const settings = { voice: true, music: true, sfx: true, lowPower: false, rate: 'slow', ...(saved.settings || {}) };
+// 听音找物：间隔重复进度 + 引导完成标记
+const progress = saved.progress && typeof saved.progress === 'object' ? saved.progress : {};
+let tutorialDone = !!saved.tutorialDone;
+// P1 状态：学习统计、语速、家长门禁、跟读录音、对话袋
+const stats = normalizeStats(saved.stats);
+let wordRate = settings.rate === 'normal' ? 'normal' : 'slow';
+let gateUnlocked = false;
+let gateAnswer = 0;
+let recorder = null;
+let lastRecordingUrl = null;
+let playRecAudio = null;
+const dialogueBag = new Map();
+
+// 单词表（去重）
+const wordMap = new Map();
+for (const d of ITEMS) {
+  if (!wordMap.has(d.word)) {
+    wordMap.set(d.word, { word: d.word, zh: d.zh, emoji: d.emoji, cat: d.cat, tts: d.tts || d.word });
+  }
+}
+const ALL_WORDS = [...wordMap.values()];
+
+function loadSave() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) return JSON.parse(raw) || {};
+  } catch (e) { /* ignore */ }
+  return {};
+}
+function persist() {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ avatar: avatarCfg, learned: [...learned], settings, progress, tutorialDone, stats }));
+  } catch (e) { /* ignore */ }
+}
+
+function pickPixelRatio() {
+  const dpr = window.devicePixelRatio || 1;
+  const px = window.innerWidth * window.innerHeight * dpr * dpr;
+  // 超高分辨率屏幕（如大平板、4K）适当降低渲染倍率，保证流畅
+  if (px > 8.5e6) return Math.min(dpr, 1.25);
+  if (px > 4.2e6) return Math.min(dpr, 1.5);
+  return Math.min(dpr, 2);
+}
+
+// ------------------------------------------------------------ 学习统计（家长报告用）
+function todayKey(ts = Date.now()) {
+  const d = new Date(ts);
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+function normalizeStats(raw) {
+  const s = raw && typeof raw === 'object' ? raw : {};
+  return {
+    days: s.days && typeof s.days === 'object' ? s.days : {},
+    wordTaps: s.wordTaps && typeof s.wordTaps === 'object' ? s.wordTaps : {},
+    streak: Number(s.streak) || 0,
+    lastDay: typeof s.lastDay === 'string' ? s.lastDay : '',
+  };
+}
+
+function ensureTodayStats() {
+  const key = todayKey();
+  if (!stats.days[key]) stats.days[key] = { ms: 0, taps: 0 };
+  if (stats.lastDay !== key) {
+    const y = new Date();
+    y.setDate(y.getDate() - 1);
+    stats.streak = stats.lastDay === todayKey(y.getTime()) ? (stats.streak || 0) + 1 : 1;
+    stats.lastDay = key;
+    persist();
+  }
+}
+
+function addTapStats(word) {
+  const key = todayKey();
+  if (!stats.days[key]) stats.days[key] = { ms: 0, taps: 0 };
+  stats.days[key].taps = (stats.days[key].taps || 0) + 1;
+  stats.wordTaps[word] = (stats.wordTaps[word] || 0) + 1;
+}
+
+function addTimeStats(ms) {
+  const key = todayKey();
+  if (!stats.days[key]) stats.days[key] = { ms: 0, taps: 0 };
+  stats.days[key].ms = (stats.days[key].ms || 0) + ms;
+}
+
+function buildReportData() {
+  const now = new Date();
+  const days = [];
+  for (let i = 6; i >= 0; i--) {
+    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
+    const key = todayKey(d.getTime());
+    const rec = stats.days[key] || { ms: 0, taps: 0 };
+    days.push({ key, label: `${d.getMonth() + 1}/${d.getDate()}`, ms: rec.ms || 0, taps: rec.taps || 0, isToday: i === 0 });
+  }
+  const weekMs = days.reduce((n, d) => n + d.ms, 0);
+  const totalTaps = Object.values(stats.days).reduce((n, d) => n + (d.taps || 0), 0);
+  const wordInfo = (w) => ALL_WORDS.find((x) => x.word === w) || { word: w, zh: '', emoji: '📘' };
+  const topWords = Object.entries(stats.wordTaps)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 5)
+    .map(([w, count]) => {
+      const info = wordInfo(w);
+      return { word: w, zh: info.zh, emoji: info.emoji, count };
+    });
+  // 建议复习：到期复习 > 答错较多 > 很久没读
+  const nowMs = Date.now();
+  const rev = [];
+  for (const w of learned) {
+    const p = progress[w] || {};
+    const info = wordInfo(w);
+    if (p.due && p.due <= nowMs) rev.push({ word: w, zh: info.zh, emoji: info.emoji, reason: '到期复习', pri: 0, due: p.due });
+    else if ((p.wrong || 0) > (p.right || 0) && (p.wrong || 0) > 0) rev.push({ word: w, zh: info.zh, emoji: info.emoji, reason: '答错较多', pri: 1, due: p.due || 0 });
+    else if (p.last && nowMs - p.last > 3 * 24 * 3600 * 1000) rev.push({ word: w, zh: info.zh, emoji: info.emoji, reason: '很久没读', pri: 2, due: p.last });
+  }
+  rev.sort((a, b) => a.pri - b.pri || a.due - b.due);
+  const review = rev.slice(0, 5).map(({ word, zh, emoji, reason }) => ({ word, zh, emoji, reason }));
+  return {
+    learned: learned.size,
+    total: ALL_WORDS.length,
+    days,
+    weekMs,
+    weekMin: Math.round(weekMs / 60000),
+    totalTaps,
+    streak: stats.streak || 0,
+    topWords,
+    review,
+    rangeLabel: `${days[0].label} - ${days[6].label}`,
+  };
+}
+
+// ------------------------------------------------------------ 初始化
+function init() {
+  const canvas = document.getElementById('scene');
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(pickPixelRatio());
+  renderer.setSize(window.innerWidth, window.innerHeight, false);
+  buildDprSteps();
+  // WebGL 上下文丢失 / 恢复兜底
+  canvas.addEventListener('webglcontextlost', (e) => {
+    e.preventDefault();
+    if (ui) ui.showGLError('画面暂时走丢了', '别担心，点一下下面的按钮就能回来。', '😢');
+  }, false);
+  canvas.addEventListener('webglcontextrestored', () => {
+    if (ui) ui.hideGLError();
+  }, false);
+
+  scene = new THREE.Scene();
+  camera = new THREE.PerspectiveCamera(48, window.innerWidth / window.innerHeight, 0.1, 480);
+
+  world = buildWorld(scene);
+  nav = new NavGrid(world.bounds, world.colliders, 1.0);
+  avatar = new Avatar(scene);
+  avatar.setConfig(avatarCfg);
+  avatar.setPosition(SPAWN.x, SPAWN.z);
+  avatar.heading = Math.PI;
+  avatar.targetHeading = Math.PI;
+
+  // 预计算物品中心与半径（用于屏幕空间点击容错）
+  scene.updateMatrixWorld(true);
+  const box = new THREE.Box3();
+  const sphere = new THREE.Sphere();
+  for (const it of world.items) {
+    box.setFromObject(it.obj);
+    it.center = new THREE.Vector3();
+    box.getCenter(it.center);
+    box.getBoundingSphere(sphere);
+    it.center.y = Math.max(it.center.y, it.baseY + 0.3);
+    it.radius = Math.max(0.35, sphere.radius);
+    // 解析拾取用的命中球：小物品给一个下限半径，大物品限制上限避免遮挡邻近物品
+    it.hitCenter = it.center.clone();
+    it.hitRadius = clamp(it.radius * 0.82, 0.62, 2.2);
+  }
+
+  // 预览场景
+  initPreview();
+
+  // 音频设置
+  audio.setVoiceEnabled(settings.voice);
+  audio.setSfxEnabled(settings.sfx);
+  audio.musicOn = settings.music;
+
+  ui = new UI(handlers);
+  ui.setStars(learned.size);
+  ui.updateHome(learned.size);
+  ui.setRate(wordRate);
+  audio.onSpeakingChange = (on) => ui.setSpeaking(on);
+  const defaultVoiceNote = '单词发音由设备自带的英语语音合成提供。';
+  ui.setVoiceNote(defaultVoiceNote);
+  if (!audio.voiceSupported) {
+    ui.setVoiceNote('当前浏览器不支持语音朗读，仍可看图认识单词。建议使用 Chrome / Edge / Safari 打开。');
+  } else {
+    audio.onVoicesReady = () => ui.setVoiceNote(defaultVoiceNote);
+    if (!audio.enVoice) {
+      // 语音列表可能稍后才加载
+      setTimeout(() => {
+        if (!audio.enVoice) ui.setVoiceNote('暂未检测到英语语音包，将使用系统默认语音朗读；可在系统设置中安装英语语音。');
+      }, 2500);
+    }
+  }
+
+  // 听音找物任务 + 新手引导
+  quest = new Quest({
+    world, avatar, camera, ui, learned, progress, words: ALL_WORDS,
+    persist,
+    toast: (t, ms) => ui.toast(t, ms),
+    computePointer,
+    pointerSafe,
+    addLearned(word, item) {
+      if (!learned.has(word)) {
+        learned.add(word);
+        ui.setStars(learned.size);
+        persist();
+        ui.refreshCollection();
+      }
+    },
+  });
+  tutorial = new Tutorial({
+    world, avatar, camera, ui, computePointer, pointerSafe,
+    finishTutorial(skipped) {
+      tutorialDone = true;
+      persist();
+      ui.setHint('点右下角 🎯 听音找物，双击人物聊聊天', 9000);
+      setTimeout(() => {
+        if (state === 'world' && !quest.active) quest.start();
+      }, skipped ? 500 : 1100);
+    },
+  });
+
+  bindGlobalEvents();
+  onResize();
+  lastTime = performance.now();
+  requestAnimationFrame(loop);
+}
+
+// ------------------------------------------------------------ 角色预览
+let pv = null;
+function initPreview() {
+  const canvas = document.getElementById('avatarCanvas');
+  const r = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+  r.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  const sc = new THREE.Scene();
+  const cam = new THREE.PerspectiveCamera(30, 1, 0.1, 60);
+
+  sc.add(new THREE.HemisphereLight(0xffffff, 0xd8c8f0, 1.55));
+  const dl = new THREE.DirectionalLight(0xfff2dd, 1.9);
+  dl.position.set(3, 6, 6);
+  sc.add(dl);
+  const rim = new THREE.DirectionalLight(0xbfe4ff, 0.7);
+  rim.position.set(-4, 3, -4);
+  sc.add(rim);
+
+  // 小舞台
+  const stageMat = new THREE.MeshLambertMaterial({ color: 0xffe2b8 });
+  const stage = new THREE.Mesh(new THREE.CylinderGeometry(1.02, 1.12, 0.18, 44), stageMat);
+  stage.position.y = -0.09;
+  sc.add(stage);
+  const rimMesh = new THREE.Mesh(new THREE.TorusGeometry(1.07, 0.055, 10, 48), new THREE.MeshLambertMaterial({ color: 0xffffff }));
+  rimMesh.rotation.x = Math.PI / 2;
+  rimMesh.position.y = 0.0;
+  sc.add(rimMesh);
+  // 脚下的柔和光圈
+  const disc = new THREE.Mesh(
+    new THREE.CircleGeometry(1.0, 40),
+    new THREE.MeshBasicMaterial({ color: 0xfff6e0, transparent: true, opacity: 0.55 })
+  );
+  disc.rotation.x = -Math.PI / 2;
+  disc.position.y = 0.005;
+  sc.add(disc);
+
+  const built = buildPerson(avatarCfg);
+  sc.add(built.group);
+
+  pv = {
+    renderer: r, scene: sc, cam, model: built.group, parts: built.parts,
+    cfg: { ...avatarCfg }, popT: 1,
+  };
+  fitPreview();
+}
+
+function rebuildPreview(cfg) {
+  if (!pv) return;
+  pv.scene.remove(pv.model);
+  const built = buildPerson(cfg);
+  pv.model = built.group;
+  pv.parts = built.parts;
+  pv.cfg = { ...cfg };
+  pv.popT = 0;
+  pv.scene.add(pv.model);
+}
+
+function fitPreview() {
+  if (!pv) return;
+  const canvas = pv.renderer.domElement;
+  const w = Math.max(1, canvas.clientWidth);
+  const h = Math.max(1, canvas.clientHeight);
+  pv.renderer.setSize(w, h, false);
+  const aspect = w / h;
+  pv.cam.aspect = aspect;
+  const fov = 30;
+  const vFov = THREE.MathUtils.degToRad(fov);
+  const distV = 1.92 / Math.tan(vFov / 2);
+  const hFov = 2 * Math.atan(Math.tan(vFov / 2) * aspect);
+  const distH = 1.05 / Math.tan(hFov / 2);
+  const dist = Math.max(distV, distH);
+  pv.cam.position.set(0, 1.3, dist);
+  pv.cam.lookAt(0, 0.92, 0);
+  pv.cam.updateProjectionMatrix();
+}
+
+function updatePreview(dt, t) {
+  if (!pv) return;
+  const { model, parts } = pv;
+  // 轻微左右转动展示全身
+  model.rotation.y = 0.12 + Math.sin(t * 0.8) * 0.38;
+  // 待机呼吸 + 摆手
+  const bob = Math.sin(t * 2.2) * 0.015;
+  model.position.y = bob;
+  parts.armL.rotation.x = Math.sin(t * 2.1) * 0.12;
+  parts.armR.rotation.x = -Math.sin(t * 2.1) * 0.12;
+  parts.armL.rotation.z = 0.2 + Math.sin(t * 2.1) * 0.05;
+  parts.armR.rotation.z = -0.2 - Math.sin(t * 2.1) * 0.05;
+  parts.head.rotation.z = Math.sin(t * 1.3) * 0.05;
+  parts.head.rotation.y = Math.sin(t * 0.7) * 0.08;
+  // 切换选项时的小弹跳
+  if (pv.popT < 1) {
+    pv.popT = Math.min(1, pv.popT + dt * 3.2);
+    const s = Math.sin(pv.popT * Math.PI) * 0.1;
+    model.scale.set(1 + s, 1 - s * 0.5, 1 + s);
+  } else {
+    model.scale.set(1, 1, 1);
+  }
+  pv.renderer.render(pv.scene, pv.cam);
+}
+
+// ------------------------------------------------------------ 界面回调
+const handlers = {
+  start() {
+    audio.unlock();
+    audio.playTap();
+    goReset = true;
+    enterCreator();
+  },
+  backHome() {
+    audio.playBack();
+    state = 'home';
+    ui.updateHome(learned.size);
+    ui.showScreen('home');
+    setTimeout(() => maybeShowInstallTip(), 400);
+  },
+  go() {
+    audio.unlock();
+    audio.playTap();
+    avatarCfg = { ...ui.avatarCfg };
+    persist();
+    enterWorld(goReset);
+  },
+  bloop() { audio.playBloop(); },
+  tap() { audio.playTap(); },
+  avatarChange(cfg) {
+    avatarCfg = { ...cfg };
+    rebuildPreview(cfg);
+    persist();
+  },
+  canJoystick() {
+    if (state !== 'world' || isSheetOpen()) return false;
+    const done = document.getElementById('questDone');
+    if (done && !done.classList.contains('hidden')) return false;
+    const gate = document.getElementById('gate');
+    if (gate && !gate.classList.contains('hidden')) return false;
+    return true;
+  },
+  hitTestAt(x, y) {
+    return hitTestAt(x, y);
+  },
+  joystick(x, y) {
+    joy.x = x;
+    joy.y = y;
+    if (Math.abs(x) + Math.abs(y) > 0.01) walkPath = null;
+  },
+  repeat() {
+    const w = ui._lastWord;
+    if (!w) return;
+    audio.playPop();
+    speakWordAudio(w.word, w.tts);
+    ui.ringSpeaker();
+  },
+  spellWord() {
+    const w = ui._lastWord;
+    if (!w) return;
+    audio.stopSpeak();
+    audio.speakSpelling(w.word, { rate: wordRate });
+    ui.ringSpeaker();
+  },
+  toggleRate() {
+    wordRate = wordRate === 'slow' ? 'normal' : 'slow';
+    settings.rate = wordRate;
+    ui.setRate(wordRate);
+    persist();
+    audio.playPop();
+    const w = ui._lastWord;
+    if (w) {
+      speakWordAudio(w.word, w.tts);
+      ui.ringSpeaker();
+    }
+    ui.toast(wordRate === 'normal' ? '🐰 已切换为正常语速' : '🐢 已切换为慢速朗读', 1500);
+  },
+  recordWord() {
+    startRecording('word');
+  },
+  recordDialogue() {
+    startRecording('dialogue');
+  },
+  stopRecording() {
+    stopRecording();
+  },
+  answerQuiz(i) {
+    answerQuiz(i);
+  },
+  repeatDialogue() {
+    const d = ui._lastDialogue;
+    if (!d) return;
+    audio.playPop();
+    const key = d.key || { type: 'dialogue', word: d.word, index: d.index };
+    audio.speak(d.tts, { rate: 0.82, pitch: 1.12, key });
+    ui.ringDialogue();
+  },
+  openCollection() {
+    audio.playTap();
+    ui.openCollection(ALL_WORDS, learned, (w) => speakWord(w));
+  },
+  speakWord(w) {
+    audio.playPop();
+    speakWordAudio(w.word, w.tts);
+    ui.showWord(w);
+  },
+  resetPos() {
+    avatar.setPosition(SPAWN.x, SPAWN.z);
+    avatar.heading = Math.PI;
+    avatar.targetHeading = Math.PI;
+    walkPath = null;
+    velocity.x = 0;
+    velocity.z = 0;
+    audio.playPop();
+    ui.toast('已经回到起点啦！');
+  },
+  editAvatar() {
+    goReset = false;
+    enterCreator();
+  },
+  openSettings() {
+    requestSettings();
+  },
+  gatePick(i) {
+    const g = ui._gate;
+    if (!g) return;
+    if (g.options[i] === gateAnswer) {
+      gateUnlocked = true;
+      ui.hideGate();
+      audio.playStar();
+      openParentCenter();
+    } else {
+      ui.markGateWrong(i);
+      audio.playBack();
+      ui.toast('答案不对哦，请家长再算一算', 1600);
+    }
+  },
+  cancelGate() {
+    ui.hideGate();
+    audio.playBack();
+  },
+  sheetClosed(id) {
+    if (id === 'settings') gateUnlocked = false;
+  },
+  shareReport() {
+    shareReport();
+  },
+  setLowPower(v) {
+    settings.lowPower = !!v;
+    persist();
+    ui.toast(v ? '🔋 已开启省电模式（30 帧）' : '已关闭省电模式', 1500);
+  },
+  reloadApp() {
+    try { location.reload(); } catch (e) { /* ignore */ }
+  },
+  repeatQuest() {
+    if (quest) quest.repeat();
+  },
+  closeQuest() {
+    if (quest) quest.stop();
+    audio.playBack();
+  },
+  toggleQuest() {
+    if (!quest) return;
+    if (quest.active) {
+      quest.stop();
+      audio.playBack();
+    } else {
+      quest.start();
+      audio.playTap();
+    }
+  },
+  questAgain() {
+    ui.hideQuestDone();
+    if (quest) quest.start();
+    audio.playTap();
+  },
+  closeQuestDone() {
+    ui.hideQuestDone();
+    audio.playTap();
+  },
+  skipTutorial() {
+    if (tutorial) tutorial.skip();
+  },
+  install() {
+    if (!installPrompt) return;
+    const p = installPrompt;
+    installPrompt = null;
+    try {
+      p.prompt();
+      if (p.userChoice && p.userChoice.then) p.userChoice.then(() => {});
+    } catch (e) { /* ignore */ }
+    ui.hideInstallTip();
+  },
+  closeInstallTip() {
+    ui.hideInstallTip();
+    try { localStorage.setItem(INSTALL_TIP_KEY, '1'); } catch (e) { /* ignore */ }
+  },
+  clearWords() {
+    learned.clear();
+    for (const k of Object.keys(progress)) delete progress[k];
+    persist();
+    ui.setStars(0);
+    ui.refreshCollection();
+    ui.toast('单词本已经清空，重新出发吧！');
+    audio.playBack();
+  },
+  setVoice(v) {
+    settings.voice = v;
+    audio.setVoiceEnabled(v);
+    persist();
+    if (v) audio.speak('Hello');
+  },
+  setMusic(v) {
+    settings.music = v;
+    audio.setMusicEnabled(v);
+    persist();
+  },
+  setSfx(v) {
+    settings.sfx = v;
+    audio.setSfxEnabled(v);
+    persist();
+    if (v) audio.playPop();
+  },
+};
+
+// ------------------------------------------------------------ 状态切换
+function enterCreator() {
+  state = 'creator';
+  ui.setAvatarConfig(avatarCfg);
+  ui.showScreen('creator');
+  // 等布局完成再适配预览尺寸
+  requestAnimationFrame(() => {
+    fitPreview();
+    rebuildPreview(avatarCfg);
+  });
+}
+
+function enterWorld(resetPos) {
+  state = 'world';
+  ensureTodayStats();
+  ui.setRate(wordRate);
+  ui.showScreen('world');
+  avatar.setConfig(avatarCfg);
+  if (resetPos) {
+    avatar.setPosition(SPAWN.x, SPAWN.z);
+    avatar.heading = Math.PI;
+    avatar.targetHeading = Math.PI;
+    walkPath = null;
+    velocity.x = 0;
+    velocity.z = 0;
+    // 相机从当前位置平滑飞到角色身后
+    camPos.copy(camera.position);
+    camLook.set(SPAWN.x, 1.4, SPAWN.z - 2);
+  }
+  ui.setStars(learned.size);
+  if (quest) quest.stop(true);
+  const started = tutorial ? tutorial.startIfNeeded(tutorialDone, learned.size) : false;
+  if (started) {
+    ui.hideHint();
+  } else {
+    ui.setHint(learned.size === 0 ? '拖动摇杆走路，点物品听英语，双击人物聊聊天' : '点物品听英语，双击人物聊聊天，点右下角 🎯 听音找物', 9000);
+  }
+  if (window.innerWidth < 700 && window.innerHeight > window.innerWidth) {
+    ui.showRotateTip(3600);
+  }
+  if (!audio.voiceSupported) {
+    ui.toast('当前浏览器不支持语音朗读，可看图学习单词', 3200);
+  }
+  if (settings.music) audio.startMusic();
+}
+
+// ------------------------------------------------------------ 输入与拾取
+const raycaster = new THREE.Raycaster();
+const ndc = new THREE.Vector2();
+const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+const tmpV = new THREE.Vector3();
+const activePointers = new Map();
+
+function bindGlobalEvents() {
+  window.addEventListener('resize', onResize);
+  window.addEventListener('orientationchange', () => setTimeout(onResize, 250));
+  window.addEventListener('keydown', (e) => {
+    if (e.repeat) return;
+    keys.add(e.key.toLowerCase());
+    if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(e.key.toLowerCase())) e.preventDefault();
+    if (state !== 'world') return;
+    // 快捷操作
+    const k = e.key.toLowerCase();
+    if (k === 'b') handlers.openCollection();
+    if (k === 'escape') {
+      ui.closeSheet('collection');
+      ui.closeSheet('settings');
+    }
+  });
+  window.addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
+  window.addEventListener('blur', () => { keys.clear(); joy.x = 0; joy.y = 0; });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) persist(); });
+
+  const canvas = document.getElementById('scene');
+  // 画布按 pointerId 跟踪多个指针：支持一手摇杆 + 一手点物品，或两指同时点击
+  canvas.addEventListener('pointerdown', (e) => {
+    if (state !== 'world') return;
+    activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY, t: e.timeStamp || performance.now() });
+  });
+  canvas.addEventListener('pointerup', (e) => {
+    const down = activePointers.get(e.pointerId);
+    if (!down) return;
+    activePointers.delete(e.pointerId);
+    const dx = e.clientX - down.x;
+    const dy = e.clientY - down.y;
+    // 使用事件时间戳判断点击时长与双击间隔，避免主线程卡顿时误判
+    const ts = e.timeStamp || performance.now();
+    const dt = ts - down.t;
+    if (state !== 'world') return;
+    if (Math.hypot(dx, dy) < 14 && dt < 550) {
+      handleTap(e.clientX, e.clientY, ts);
+    }
+  });
+  canvas.addEventListener('pointercancel', (e) => { activePointers.delete(e.pointerId); });
+  canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+}
+
+function buildDprSteps() {
+  const max = pickPixelRatio();
+  const set = new Set([max]);
+  for (const v of [1.5, 1.25, 1.0, 0.85]) {
+    if (v < max - 0.01) set.add(v);
+  }
+  dprSteps = [...set].sort((a, b) => b - a);
+  dprIdx = 0;
+}
+
+function applyDpr() {
+  const dpr = dprSteps[dprIdx] ?? 1;
+  renderer.setPixelRatio(dpr);
+  renderer.setSize(window.innerWidth, window.innerHeight, false);
+}
+
+function onResize() {
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  buildDprSteps();
+  renderer.setPixelRatio(dprSteps[0]);
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  const portrait = h > w;
+  camOffset.set(0, portrait ? 11.2 : 8.8, portrait ? 15.4 : 12.8);
+  camFov = portrait ? 52 : 48;
+  camera.fov = camFov;
+  camera.updateProjectionMatrix();
+  fitPreview();
+}
+
+function findOwner(obj) {
+  let o = obj;
+  while (o) {
+    if (o.userData && o.userData.owner) return o.userData.owner;
+    if (o.userData && o.userData.item) return o.userData.item;
+    o = o.parent;
+  }
+  return null;
+}
+
+/** 命中球拾取：把物品的命中球投影到屏幕，点击点落在球内时取"最接近球心"的物品（对小花、食物等小物品更友好） */
+function findHitBySpheres(cx, cy) {
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  const focal = h / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2));
+  let best = null;
+  let bestScore = Infinity;
+  for (const it of world.items) {
+    if (it.data.word === 'water' || !it.holder.visible) continue;
+    const c = it.hitCenter || it.center;
+    if (!c) continue;
+    tmpV.copy(c).project(camera);
+    if (tmpV.z > 1 || tmpV.z < -1) continue;
+    const sx = (tmpV.x * 0.5 + 0.5) * w;
+    const sy = (-tmpV.y * 0.5 + 0.5) * h;
+    const distCam = camera.position.distanceTo(c);
+    if (distCam > 46) continue;
+    const rpx = ((it.hitRadius || 0.62) / distCam) * focal;
+    const d = Math.hypot(sx - cx, sy - cy);
+    if (d > rpx) continue;
+    const score = d / rpx; // 0 表示正对球心
+    if (score < bestScore) {
+      bestScore = score;
+      best = it;
+    }
+  }
+  return best;
+}
+
+/** 仅做命中测试（不触发动作）：供浮动摇杆判断按下的位置是否点在物品上 */
+function hitTestAt(cx, cy) {
+  ndc.set((cx / window.innerWidth) * 2 - 1, -(cy / window.innerHeight) * 2 + 1);
+  raycaster.setFromCamera(ndc, camera);
+  const hits = raycaster.intersectObjects(world.holderRoot.children, true);
+  for (const hit of hits) {
+    const it = findOwner(hit.object);
+    if (!it || !it.holder.visible) continue;
+    return true;
+  }
+  return !!findHitBySpheres(cx, cy);
+}
+
+/** 屏幕空间容错：找点击点附近最近的物品（水与超大物体不参与） */
+function findNearestOnScreen(cx, cy) {
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  const focal = h / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2));
+  let best = null;
+  let bestScore = Infinity;
+  for (const it of world.items) {
+    if (it.data.word === 'water' || !it.holder.visible) continue;
+    const c = it.center;
+    // 只考虑相机前方的物体
+    tmpV.copy(c).project(camera);
+    if (tmpV.z > 1 || tmpV.z < -1) continue;
+    const sx = (tmpV.x * 0.5 + 0.5) * w;
+    const sy = (-tmpV.y * 0.5 + 0.5) * h;
+    const distCam = camera.position.distanceTo(c);
+    if (distCam > 34) continue;
+    const rpx = clamp((it.radius / distCam) * focal, 26, 58);
+    // 点击点到物品中心的像素距离
+    const d = Math.hypot(sx - cx, sy - cy);
+    // 用"超出半径"的量评分，越小越优先
+    const score = d - rpx;
+    if (score < 0 && score < bestScore) {
+      bestScore = score;
+      best = it;
+    }
+  }
+  return best;
+}
+
+function handleTap(cx, cy, ts) {
+  ndc.set((cx / window.innerWidth) * 2 - 1, -(cy / window.innerHeight) * 2 + 1);
+  raycaster.setFromCamera(ndc, camera);
+  const hits = raycaster.intersectObjects(world.holderRoot.children, true);
+  let item = null;
+  for (const hit of hits) {
+    const it = findOwner(hit.object);
+    if (!it || !it.holder.visible) continue;
+    if (it.data.word === 'water') {
+      if (!item) item = it; // 水面作为兜底
+      continue;
+    }
+    item = it;
+    break;
+  }
+  if (!item) item = findHitBySpheres(cx, cy);
+  if (!item) item = findNearestOnScreen(cx, cy);
+  if (item) {
+    activateItem(item, ts);
+  } else {
+    // 点空地：走过去
+    const hit = raycaster.ray.intersectPlane(groundPlane, tmpV);
+    if (hit) {
+      const r = Math.hypot(tmpV.x, tmpV.z);
+      const lim = world.bounds - 0.4;
+      if (r > lim) {
+        tmpV.x *= lim / r;
+        tmpV.z *= lim / r;
+      }
+      // A* 寻路：绕开障碍走到目标点
+      if (nav) {
+        const path = nav.findPath(avatar.position.x, avatar.position.z, tmpV.x, tmpV.z);
+        if (path.length) {
+          walkPath = path;
+          walkIdx = 0;
+          stuckCount = 0;
+          stuckAcc = 0;
+          stuckX = avatar.position.x;
+          stuckZ = avatar.position.z;
+        }
+      }
+    }
+  }
+}
+
+function speakWordAudio(word, tts) {
+  const normal = wordRate === 'normal';
+  audio.speak(tts || word, { rate: normal ? 0.85 : 0.7, pitch: normal ? 1.1 : 1.18, key: { type: 'word', word, rate: wordRate } });
+}
+
+function activateItem(item, ts) {
+  const d = item.data;
+  const now = ts ?? performance.now();
+  // 人物：短时间内再次点击同一人物 → 触发场景对话。
+  // 双击窗口 620ms；另外若该人物的单词卡还在屏幕上（3.8s 内），再点一次也视为想聊天，
+  // 这样低龄宝宝手速慢、或设备偶尔卡顿时也能顺利触发。
+  if (d.kind === 'npc') {
+    const card = document.getElementById('wordCard');
+    const sameCardShowing = !!(ui._lastWord && ui._lastWord.word === d.word && card.classList.contains('show'));
+    if (lastNpcTap.id === d.id && (now - lastNpcTap.t < 620 || sameCardShowing)) {
+      lastNpcTap.id = null;
+      lastNpcTap.t = 0;
+      startDialogue(item);
+      return;
+    }
+    lastNpcTap.id = d.id;
+    lastNpcTap.t = now;
+  }
+  const first = !learned.has(d.word);
+  world.pulseItem(item);
+  audio.playPop();
+  avatar.faceTo(item.baseX, item.baseZ);
+  avatar.cheer();
+
+  if (first) {
+    learned.add(d.word);
+    ui.setStars(learned.size);
+    setTimeout(() => audio.playStar(), 260);
+    persist();
+  }
+  addTapStats(d.word);
+  speakWordAudio(d.word, d.tts);
+  ui.showWord({ word: d.word, zh: d.zh, emoji: d.emoji, cat: d.cat, tts: d.tts || d.word });
+  if (first) {
+    ui.toast(`⭐ 收集到新单词：${d.word} · ${d.zh}`, 1700);
+  } else if (d.kind === 'npc' && !npcHintShown) {
+    // 首次单击人物后，提示可以双击聊天
+    npcHintShown = true;
+    setTimeout(() => {
+      if (state === 'world' && lastNpcTap.id === d.id) {
+        ui.toast(`再点一下 ${d.word}，和 ${d.zh} 聊聊天吧！`, 2400);
+      }
+    }, 650);
+  }
+  ui.refreshCollection();
+  if (tutorial) tutorial.onItemTap(item);
+  if (quest) quest.onItemTapped(item);
+}
+
+/** 对话袋：每个 NPC 的 3 条独白 + 1 个问答随机轮换，避免连续重复 */
+function nextDialogueEntry(word) {
+  let bag = dialogueBag.get(word);
+  if (!bag || !bag.length) {
+    bag = ['d0', 'd1', 'd2'];
+    if (QUIZZES[word]) bag.push('quiz');
+    for (let i = bag.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [bag[i], bag[j]] = [bag[j], bag[i]];
+    }
+    const last = dialogueBag.get(word + '#last');
+    if (bag.length > 1 && bag[0] === last) [bag[0], bag[1]] = [bag[1], bag[0]];
+    dialogueBag.set(word, bag);
+  }
+  const entry = bag.shift();
+  dialogueBag.set(word + '#last', entry);
+  return entry;
+}
+
+/** 双击人物：随机取一条独白或一个问答，弹出并朗读 */
+function startDialogue(item) {
+  const d = item.data;
+  const list = DIALOGUES[d.word];
+  if (!list || !list.length) return;
+  const pick = nextDialogueEntry(d.word);
+
+  world.pulseItem(item);
+  audio.playPop();
+  avatar.faceTo(item.baseX, item.baseZ);
+  avatar.cheer();
+  if (tutorial) tutorial.onDialogue(item);
+  if (quest) quest.onDialogue(item);
+
+  if (pick === 'quiz' && QUIZZES[d.word]) {
+    startQuiz(item);
+    return;
+  }
+  const idx = parseInt(pick.slice(1), 10) % list.length;
+  const line = list[idx];
+  const key = { type: 'dialogue', word: d.word, index: idx };
+  audio.speak(line.en, { rate: 0.82, pitch: 1.12, key });
+  ui.showDialogue({
+    emoji: d.emoji, name: d.word, zhName: d.zh,
+    en: line.en, zh: line.zh, tts: line.en, word: d.word, index: idx, key, quiz: false,
+  });
+}
+
+/** 人物提问：显示问题与 2 个回答选项，等宝宝选择 */
+function startQuiz(item) {
+  const d = item.data;
+  const qz = QUIZZES[d.word];
+  if (!qz) return;
+  const key = { type: 'quiz', word: d.word, part: 'q' };
+  audio.speak(qz.q.en, { rate: 0.82, pitch: 1.12, key });
+  ui.showDialogue({
+    emoji: d.emoji, name: d.word, zhName: d.zh,
+    en: qz.q.en, zh: qz.q.zh, tts: qz.q.en, word: d.word, key, quiz: true,
+    options: qz.options.map((o) => ({ en: o.en, zh: o.zh })),
+  });
+}
+
+/** 宝宝选择了回答：先读回答，再读人物的回应 */
+function answerQuiz(i) {
+  const dlg = ui._lastDialogue;
+  if (!dlg || !dlg.quiz || !dlg.options || dlg.answered) return;
+  const qz = QUIZZES[dlg.word];
+  const opt = qz && qz.options[i];
+  if (!opt) return;
+  audio.playPop();
+  audio.speak(opt.en, { rate: 0.85, pitch: 1.18, key: { type: 'quiz', word: dlg.word, part: `o${i}` } });
+  ui.showQuizAnswer({ option: opt, reply: opt.reply, npc: dlg.word, npcZh: dlg.zhName, emoji: dlg.emoji });
+  setTimeout(() => {
+    const cur = ui._lastDialogue;
+    if (!cur || !cur.answered || cur.word !== dlg.word) return;
+    audio.speak(opt.reply.en, { rate: 0.82, pitch: 1.12, key: { type: 'quiz', word: dlg.word, part: `r${i}` } });
+  }, 1400);
+}
+
+// ------------------------------------------------------------ 家长门禁 / 家长中心 / 分享报告
+function requestSettings() {
+  if (gateUnlocked) {
+    openParentCenter();
+    return;
+  }
+  const a = 5 + Math.floor(Math.random() * 9); // 5 ~ 13
+  const b = 3 + Math.floor(Math.random() * 9); // 3 ~ 11
+  gateAnswer = a + b;
+  const opts = new Set([gateAnswer]);
+  let guard = 0;
+  while (opts.size < 3 && guard++ < 40) {
+    const d = gateAnswer + (Math.random() < 0.5 ? -1 : 1) * (1 + Math.floor(Math.random() * 4));
+    if (d > 0 && d !== gateAnswer) opts.add(d);
+  }
+  const arr = [...opts].sort(() => Math.random() - 0.5);
+  ui.showGate(`${a} + ${b} = ?`, arr);
+  audio.playTap();
+}
+
+function openParentCenter() {
+  ui.openSettings(
+    { voice: settings.voice, music: settings.music, sfx: settings.sfx, lowPower: settings.lowPower },
+    buildReportData()
+  );
+}
+
+/** 分享学习报告：优先系统分享（文件），否则下载 PNG */
+async function shareReport() {
+  const data = buildReportData();
+  const canvas = ui.buildReportCanvas(data);
+  const blob = await new Promise((res) => {
+    try { canvas.toBlob((b) => res(b), 'image/png'); } catch (e) { res(null); }
+  });
+  if (!blob) {
+    ui.toast('生成报告图片失败', 1600);
+    return;
+  }
+  try {
+    const file = new File([blob], '童话英语学习报告.png', { type: 'image/png' });
+    // 仅在移动端尝试系统分享（桌面浏览器直接下载 PNG 更可靠）
+    const mobile = /android|iphone|ipad|ipod|mobile/i.test(navigator.userAgent || '');
+    if (mobile && navigator.canShare && navigator.canShare({ files: [file] })) {
+      try {
+        await Promise.race([
+          navigator.share({ files: [file], title: '童话英语乐园 · 学习报告', text: '宝宝的学习报告' }),
+          new Promise((_, rej) => setTimeout(() => rej(new Error('share timeout')), 2500)),
+        ]);
+        ui.toast('📤 学习报告已分享', 1800);
+        return;
+      } catch (e) { /* 用户取消、超时或不支持 → 继续走下载 */ }
+    }
+  } catch (e) { /* 文件构造失败 → 走下载 */ }
+  try {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = '童话英语学习报告.png';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    ui.toast('📤 学习报告图片已保存', 1800);
+  } catch (e) {
+    ui.toast('当前环境无法保存图片', 1600);
+  }
+}
+
+// ------------------------------------------------------------ 跟读录音（纯本地，不上传）
+async function startRecording(kind) {
+  // 正在录音 → 再点一次即停止
+  if (recorder && recorder.active) {
+    stopRecording();
+    return;
+  }
+  if (playRecAudio) {
+    try { playRecAudio.pause(); } catch (e) { /* ignore */ }
+    playRecAudio = null;
+  }
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof window.MediaRecorder === 'undefined') {
+    ui.toast('当前环境不支持录音，可以用嘴巴跟着读一读～', 2200);
+    return;
+  }
+  audio.stopSpeak();
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  } catch (e) {
+    ui.toast('没有拿到麦克风权限，请在系统设置里允许后再试', 2400);
+    return;
+  }
+  let mr;
+  try {
+    mr = new MediaRecorder(stream);
+  } catch (e) {
+    try { stream.getTracks().forEach((t) => t.stop()); } catch (err) { /* ignore */ }
+    ui.toast('当前设备无法录音', 2000);
+    return;
+  }
+  const rec = { active: true, mr, stream, chunks: [], timer: null, kind, url: null };
+  recorder = rec;
+  mr.ondataavailable = (ev) => {
+    if (ev.data && ev.data.size > 0) rec.chunks.push(ev.data);
+  };
+  mr.onstop = () => {
+    rec.active = false;
+    clearTimeout(rec.timer);
+    try { stream.getTracks().forEach((t) => t.stop()); } catch (e) { /* ignore */ }
+    if (recorder === rec) recorder = null;
+    const blob = rec.chunks.length ? new Blob(rec.chunks, { type: mr.mimeType || 'audio/webm' }) : null;
+    if (!blob || blob.size < 200) {
+      ui.setRecBar(null);
+      return;
+    }
+    const url = URL.createObjectURL(blob);
+    if (lastRecordingUrl) {
+      try { URL.revokeObjectURL(lastRecordingUrl); } catch (e) { /* ignore */ }
+    }
+    lastRecordingUrl = url;
+    rec.url = url;
+    // 自动回放给宝宝听
+    ui.setRecBar('play', '🔊 回放中… 听听你的声音');
+    try {
+      const a = new Audio(url);
+      playRecAudio = a;
+      const done = () => {
+        if (playRecAudio === a) {
+          playRecAudio = null;
+          ui.setRecBar(null);
+        }
+      };
+      a.onended = done;
+      a.onerror = done;
+      a.play().catch(done);
+      setTimeout(() => { if (playRecAudio === a && a.paused) done(); }, 7000);
+    } catch (e) {
+      ui.setRecBar(null);
+    }
+    ui.toast('🎤 听听你的声音吧！', 1800);
+  };
+  try {
+    mr.start();
+  } catch (e) {
+    rec.active = false;
+    recorder = null;
+    try { stream.getTracks().forEach((t) => t.stop()); } catch (err) { /* ignore */ }
+    ui.toast('录音启动失败，请重试', 1800);
+    return;
+  }
+  ui.setRecBar('rec', '🎤 录音中… 对着麦克风读一读');
+  // 最长 5 秒自动结束
+  rec.timer = setTimeout(() => {
+    if (rec.active) stopRecording();
+  }, 5000);
+}
+
+function stopRecording() {
+  if (!recorder || !recorder.active) return;
+  try { recorder.mr.stop(); } catch (e) { /* ignore */ }
+}
+
+// ------------------------------------------------------------ 世界更新
+function isSheetOpen() {
+  return !document.getElementById('collection').classList.contains('hidden') || !document.getElementById('settings').classList.contains('hidden');
+}
+
+const ptrV = new THREE.Vector3();
+/** 不同屏幕尺寸下方向指针的安全区域（避开任务条、引导气泡、摇杆与按钮） */
+function pointerSafe() {
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  if (h < 500) return { pad: 44, top: 74, bottom: 112 };
+  if (w < 760) return { pad: 48, top: 152, bottom: 200 };
+  return { pad: 56, top: 120, bottom: 190 };
+}
+
+/** 计算目标物品的方向指示：屏幕内→目标上方跳动箭头；屏幕外→屏幕边缘方向箭头 + 距离 */
+function computePointer(item, safe = { pad: 56, top: 120, bottom: 190 }) {
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  const tx = item.baseX;
+  const tz = item.baseZ;
+  const ty = (item.center ? item.center.y : 1) + 0.4;
+  const pos = avatar.position;
+  const dist = Math.hypot(tx - pos.x, tz - pos.z);
+  ptrV.set(tx, ty, tz).project(camera);
+  const sx = (ptrV.x * 0.5 + 0.5) * w;
+  const sy = (-ptrV.y * 0.5 + 0.5) * h;
+  const inFront = ptrV.z < 1 && ptrV.z > -1;
+  const inside = inFront && sx > safe.pad && sx < w - safe.pad && sy > safe.top && sy < h - safe.bottom;
+  if (inside) {
+    return { x: sx, y: Math.max(safe.top, sy - 70), angle: 90, onTarget: true, dist };
+  }
+  // 相机固定朝北（-Z）：屏幕右 = +X，屏幕上 = -Z
+  const dx = tx - camera.position.x;
+  const dz = tz - camera.position.z;
+  const ang = inFront ? Math.atan2(dx, -dz) : Math.atan2(-dx, dz);
+  const cx = w / 2;
+  const cy = (safe.top + (h - safe.bottom)) / 2;
+  const dirX = Math.sin(ang);
+  const dirY = -Math.cos(ang);
+  const minX = safe.pad;
+  const maxX = w - safe.pad;
+  const minY = safe.top;
+  const maxY = h - safe.bottom;
+  let tt = Infinity;
+  if (dirX > 0.0001) tt = Math.min(tt, (maxX - cx) / dirX);
+  if (dirX < -0.0001) tt = Math.min(tt, (minX - cx) / dirX);
+  if (dirY > 0.0001) tt = Math.min(tt, (maxY - cy) / dirY);
+  if (dirY < -0.0001) tt = Math.min(tt, (minY - cy) / dirY);
+  if (!isFinite(tt)) tt = 0;
+  return { x: cx + dirX * tt, y: cy + dirY * tt, angle: (ang * 180) / Math.PI - 90, onTarget: false, dist };
+}
+
+function updateWorld(dt, t) {
+  const pos = avatar.position;
+  // 输入合成
+  let kx = 0, kz = 0;
+  if (keys.has('a') || keys.has('arrowleft')) kx -= 1;
+  if (keys.has('d') || keys.has('arrowright')) kx += 1;
+  if (keys.has('w') || keys.has('arrowup')) kz -= 1;
+  if (keys.has('s') || keys.has('arrowdown')) kz += 1;
+  if (kx || kz) walkPath = null;
+
+  let ix = joy.x + kx;
+  let iz = joy.y + kz;
+  const ilen = Math.hypot(ix, iz);
+  if (ilen > 1) {
+    ix /= ilen;
+    iz /= ilen;
+  }
+
+  let tvx = 0, tvz = 0;
+  const blocked = isSheetOpen();
+  if (!blocked) {
+    if (walkPath) {
+      // 沿 A* 路点前进
+      let wp = walkPath[walkIdx];
+      let dx = wp.x - pos.x;
+      let dz = wp.z - pos.z;
+      let dist = Math.hypot(dx, dz);
+      while (dist < 0.38 && walkIdx < walkPath.length - 1) {
+        walkIdx++;
+        wp = walkPath[walkIdx];
+        dx = wp.x - pos.x;
+        dz = wp.z - pos.z;
+        dist = Math.hypot(dx, dz);
+      }
+      if (dist < 0.3 && walkIdx >= walkPath.length - 1) {
+        walkPath = null;
+      } else {
+        const sp = Math.min(SPEED, dist * 4.2 + 1.6);
+        tvx = (dx / dist) * sp;
+        tvz = (dz / dist) * sp;
+      }
+    } else {
+      tvx = ix * SPEED;
+      tvz = iz * SPEED;
+    }
+  }
+
+  velocity.x = damp(velocity.x, tvx, 12, dt);
+  velocity.z = damp(velocity.z, tvz, 12, dt);
+  if (Math.abs(velocity.x) < 0.02) velocity.x = 0;
+  if (Math.abs(velocity.z) < 0.02) velocity.z = 0;
+
+  speedNow = Math.hypot(velocity.x, velocity.z);
+  pos.x += velocity.x * dt;
+  pos.z += velocity.z * dt;
+
+  // 碰撞：圆形推开
+  for (const c of world.colliders) {
+    const dx = pos.x - c.x;
+    const dz = pos.z - c.z;
+    const min = c.r + AVATAR_RADIUS;
+    const d2 = dx * dx + dz * dz;
+    if (d2 < min * min) {
+      const d = Math.sqrt(d2);
+      if (d < 0.0001) {
+        pos.x = c.x + min;
+      } else {
+        pos.x = c.x + (dx / d) * min;
+        pos.z = c.z + (dz / d) * min;
+      }
+    }
+  }
+  // 世界边界
+  const rr = Math.hypot(pos.x, pos.z);
+  if (rr > world.bounds) {
+    pos.x *= world.bounds / rr;
+    pos.z *= world.bounds / rr;
+    walkPath = null;
+  }
+  // 寻路卡住检测：长时间几乎没移动则放弃当前路径
+  if (walkPath) {
+    stuckAcc += dt;
+    if (stuckAcc > 0.6) {
+      const moved = Math.hypot(pos.x - stuckX, pos.z - stuckZ);
+      if (moved < 0.08) stuckCount++;
+      else stuckCount = 0;
+      stuckX = pos.x;
+      stuckZ = pos.z;
+      stuckAcc = 0;
+      if (stuckCount >= 3) walkPath = null;
+    }
+  }
+  pos.y = 0;
+
+  // 角色动画
+  avatar.update(dt, t, {
+    vx: velocity.x,
+    vz: velocity.z,
+    moving: speedNow > 0.25,
+    speed: speedNow,
+  });
+
+  // 相机跟随
+  const desired = tmpV.set(pos.x * 0.88, camOffset.y, pos.z * 0.88 + camOffset.z);
+  const k = 1 - Math.exp(-4.2 * dt);
+  camPos.lerp(desired, k);
+  camera.position.copy(camPos);
+  camLook.x = damp(camLook.x, pos.x, 5, dt);
+  camLook.y = damp(camLook.y, 1.35, 5, dt);
+  camLook.z = damp(camLook.z, pos.z - 0.5, 5, dt);
+  camera.lookAt(camLook);
+
+  // 靠近时把提示淡出
+  if (speedNow > 1.5) {
+    const hint = document.getElementById('hint');
+    if (!hint.classList.contains('fade')) hint.classList.add('fade');
+  }
+  // 新手引导与听音找物
+  if (tutorial) {
+    tutorial.onMove(velocity.x * dt, velocity.z * dt);
+    tutorial.update();
+  }
+  if (quest) quest.update(dt);
+  // 距离剔除：跟随角色位置，任务/引导目标始终可见
+  if (world.culling) {
+    world.culling.x = pos.x;
+    world.culling.z = pos.z;
+    world.culling.keep.clear();
+    if (quest && quest.targetItem) world.culling.keep.add(quest.targetItem);
+    if (tutorial && tutorial.targetItem) world.culling.keep.add(tutorial.targetItem);
+  }
+}
+
+function updatePerfHud(rawDt) {
+  if (!perfHudEl) {
+    perfHudEl = document.createElement('div');
+    perfHudEl.className = 'perf-hud';
+    document.getElementById('app').appendChild(perfHudEl);
+  }
+  perfHudAcc += rawDt;
+  if (perfHudAcc < 0.4) return;
+  perfHudAcc = 0;
+  const info = renderer.info.render;
+  perfHudEl.textContent = `FPS ${lastFps.toFixed(0)} · DPR ${dprSteps[dprIdx]} · calls ${info.calls} · tris ${(info.triangles / 1000).toFixed(0)}k · items ${world.items.length}`;
+}
+
+function updateHomeCamera(t) {
+  const a = Math.sin(t * 0.07) * 0.55;
+  camera.position.set(Math.sin(a) * 17, 10.2 + Math.sin(t * 0.11) * 0.6, 25.5 + Math.cos(a) * 3.5);
+  camera.lookAt(0, 2.4, -7);
+}
+
+// ------------------------------------------------------------ 主循环
+let lastLoopAt = 0;
+let statsFlushAcc = 0;
+
+function safeRender() {
+  try {
+    const gl = renderer.getContext();
+    if (gl && gl.isContextLost && gl.isContextLost()) return;
+    renderer.render(scene, camera);
+  } catch (e) { /* 上下文丢失等异常不影响循环 */ }
+}
+
+function loop(now) {
+  requestAnimationFrame(loop);
+  // 省电模式：限制约 30 帧
+  if (settings.lowPower && now - lastLoopAt < 31) return;
+  lastLoopAt = now;
+  const rawDt = (now - lastTime) / 1000;
+  let dt = rawDt;
+  lastTime = now;
+  if (!(dt > 0)) dt = 0.016;
+  dt = Math.min(dt, 0.05);
+  elapsed += dt;
+
+  // 帧率采样与动态分辨率（每 2 秒评估一次，带滞回避免抖动）
+  perfAcc += Math.min(rawDt > 0 ? rawDt : 0.016, 0.25);
+  perfFrames++;
+  if (perfAcc >= 2) {
+    lastFps = perfFrames / perfAcc;
+    perfAcc = 0;
+    perfFrames = 0;
+    if (perfCooldown > 0) {
+      perfCooldown--;
+    } else if (lastFps < 42 && dprIdx < dprSteps.length - 1) {
+      dprIdx++;
+      applyDpr();
+      perfCooldown = 1;
+      perfGood = 0;
+    } else if (lastFps > 56 && dprIdx > 0) {
+      perfGood++;
+      if (perfGood >= 3) {
+        dprIdx--;
+        applyDpr();
+        perfGood = 0;
+        perfCooldown = 2;
+      }
+    } else {
+      perfGood = 0;
+    }
+  }
+  if (DEBUG_PERF) updatePerfHud(rawDt);
+
+  // 世界动画在首页/世界状态运行（创建角色时主场景被遮挡，跳过以省电）
+  if (state !== 'creator') world.tick(elapsed, dt);
+
+  // 学习时长统计（仅世界内且页面可见时累计）与定期落盘
+  if (state === 'world' && !document.hidden) {
+    addTimeStats(Math.min(rawDt > 0 ? rawDt : 0.016, 0.25) * 1000);
+    statsFlushAcc += rawDt;
+    if (statsFlushAcc > 8) {
+      statsFlushAcc = 0;
+      persist();
+    }
+  }
+
+  if (state === 'world') {
+    updateWorld(dt, elapsed);
+    safeRender();
+  } else if (state === 'creator') {
+    updatePreview(dt, elapsed);
+  } else if (state === 'home') {
+    updateHomeCamera(elapsed);
+    avatar.update(dt, elapsed, { vx: 0, vz: 0, moving: false, speed: 0 });
+    safeRender();
+  } else {
+    // loading：先渲染一帧背景
+    updateHomeCamera(elapsed);
+    safeRender();
+  }
+}
+
+// ------------------------------------------------------------ PWA：Service Worker 与"安装到桌面"提示
+const INSTALL_TIP_KEY = 'fairy-word-land-install-tip';
+let installPrompt = null;
+
+function isStandalone() {
+  return window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+}
+
+function initPWA() {
+  if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  }
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    installPrompt = e;
+    maybeShowInstallTip();
+  });
+  window.addEventListener('appinstalled', () => {
+    installPrompt = null;
+    ui.hideInstallTip();
+    try { localStorage.setItem(INSTALL_TIP_KEY, '1'); } catch (e) { /* ignore */ }
+  });
+}
+
+function maybeShowInstallTip() {
+  if (!ui || state !== 'home' || isStandalone()) return;
+  try { if (localStorage.getItem(INSTALL_TIP_KEY) === '1') return; } catch (e) { /* ignore */ }
+  const ua = navigator.userAgent || '';
+  const isIOS = /iphone|ipad|ipod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  if (installPrompt) {
+    ui.showInstallTip('安装到手机桌面，像 App 一样全屏玩，离线也能用', true);
+  } else if (isIOS) {
+    ui.showInstallTip('点底部「分享」按钮，选「添加到主屏幕」，离线也能玩', false);
+  }
+}
+
+// ------------------------------------------------------------ 启动
+function showWebGLFailure() {
+  const ld = document.getElementById('loading');
+  if (ld) ld.style.display = 'none';
+  const el = document.getElementById('glError');
+  if (el) {
+    document.getElementById('glEmoji').textContent = '😢';
+    document.getElementById('glTitle').textContent = '当前浏览器无法显示 3D 画面';
+    document.getElementById('glSub').textContent = '请更换 Chrome / Edge / Safari 浏览器，或在浏览器设置中开启硬件加速后再试。';
+    el.classList.remove('hidden');
+  }
+}
+
+function boot() {
+  try {
+    init();
+  } catch (err) {
+    console.error(err);
+    showWebGLFailure();
+    return;
+  }
+  // 构建完成，进入首页
+  state = 'home';
+  ui.updateHome(learned.size);
+  ui.showScreen('home');
+  initPWA();
+  setTimeout(() => ui.hideLoading(), 350);
+  setTimeout(() => maybeShowInstallTip(), 1400);
+
+  // 调试 / 自动化测试接口
+  window.__fairy = {
+    get world() { return world; },
+    get avatar() { return avatar; },
+    get camera() { return camera; },
+    get renderer() { return renderer; },
+    get state() { return state; },
+    get learned() { return learned; },
+    get ui() { return ui; },
+    get walkTarget() { return walkPath ? walkPath[walkPath.length - 1] : null; },
+    get walkPath() { return walkPath; },
+    get nav() { return nav; },
+    hitTestAt,
+    walkTo(x, z) {
+      if (!nav) return 0;
+      const path = nav.findPath(avatar.position.x, avatar.position.z, x, z);
+      if (path.length) {
+        walkPath = path;
+        walkIdx = 0;
+        stuckCount = 0;
+        stuckAcc = 0;
+        stuckX = avatar.position.x;
+        stuckZ = avatar.position.z;
+      }
+      return path.length;
+    },
+    get settings() { return settings; },
+    get avatarCfg() { return avatarCfg; },
+    get velocity() { return velocity; },
+    activateItem,
+    handleTap,
+    startDialogue,
+    DIALOGUES,
+    get lastNpcTap() { return lastNpcTap; },
+    get quest() { return quest; },
+    get tutorial() { return tutorial; },
+    get progress() { return progress; },
+    get installPrompt() { return installPrompt; },
+    get stats() { return stats; },
+    get wordRate() { return wordRate; },
+    get gateAnswer() { return gateAnswer; },
+    get recorder() { return recorder; },
+    get lastRecordingUrl() { return lastRecordingUrl; },
+    get dialogueBag() { return dialogueBag; },
+    get handlers() { return handlers; },
+    buildReportData,
+    QUIZZES,
+    get decoMeshes() { return world.decoMeshes; },
+    get perf() { return { fps: lastFps, dpr: dprSteps[dprIdx], steps: [...dprSteps] }; },
+    computePointer,
+    enterWorld,
+    enterCreator,
+    audio,
+    THREE,
+  };
+}
+
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', boot);
+} else {
+  boot();
+}

@@ -1,0 +1,13 @@
+// 构建期数据导出：把 layout.js 中的单词与对话导出为 JSON，供音频生成脚本使用
+import { ITEMS, DIALOGUES } from '../src/layout.js';
+import { QUIZZES } from '../src/quizzes.js';
+
+const words = [];
+const seen = new Set();
+for (const d of ITEMS) {
+  if (!seen.has(d.word)) {
+    seen.add(d.word);
+    words.push({ word: d.word, zh: d.zh, cat: d.cat, tts: d.tts || d.word });
+  }
+}
+process.stdout.write(JSON.stringify({ words, dialogues: DIALOGUES, quizzes: QUIZZES }));
