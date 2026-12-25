@@ -149,7 +149,8 @@ await tapWord('apple');
 await wait(250);
 await page.click('#btnRecord');
 let rec1 = { active: false, bar: false, text: '', stopShown: false, toast: '' };
-for (let i = 0; i < 10; i++) {
+// 无头环境虚拟麦克风启动较慢（实测 2–4 秒），最多轮询 10 秒
+for (let i = 0; i < 25; i++) {
   await wait(400);
   rec1 = await page.evaluate(() => ({
     active: !!(window.__fairy.recorder && window.__fairy.recorder.active),
