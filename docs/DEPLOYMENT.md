@@ -490,4 +490,25 @@ git push origin main
 | --- | --- |
 | `7c4175d` | `feat: 童话英语乐园 PWA 首次提交（3D 童话世界 + 离线音频 + PWA）`（604 个文件） |
 | `911a161` | `chore: 指定 Node 22 运行环境（Cloudflare Pages 构建用）`；连接 Git 后由此提交触发首次自动构建，`success`，15s，线上 `sw.js` 版本 `fwl-1397d497ed` |
-| 后续文档提交 | `docs: 新增 GitHub 上传与 Cloudflare 自动部署章节`（本节内容，推送后同样会自动构建部署） |
+| `f32a99f` | `docs: 新增 GitHub 上传与 Cloudflare 自动部署章节（DEPLOYMENT.md 第 9-11 章 + 实拍截图）`；推送后自动触发生产部署，`success`，20s |
+| 本次 Word 指南更新提交 | `docs: 部署指南 Word 版新增 GitHub 与自动部署章节（第 9-11 章）`；推送后同样自动触发生产部署 |
+
+### 11.1 迭代实测记录（第二次自动部署）
+
+文档提交 `f32a99f` 推送后，没有做任何手动操作，Cloudflare 自动完成了第二次生产部署：
+
+| 阶段 | 耗时 |
+| --- | --- |
+| initialize（初始化） | 2s |
+| clone repo（拉取仓库） | 2s |
+| build（`npm run build`） | 9s |
+| deploy（上传并发布） | 8s |
+| 合计 | 20s，状态 `success` |
+
+![文档提交触发的自动部署](images/cf-deploy-detail-docs-success.png)
+
+> 图：提交 `f32a99f` 对应的部署详细信息，状态 `success`，持续时间 20s。
+
+![GitHub 提交记录](images/gh-commits.png)
+
+> 图：GitHub 仓库 `main` 分支的提交记录（`7c4175d` → `911a161` → `f32a99f`），每次推送 `main` 都会触发一次生产部署。
