@@ -9,6 +9,7 @@ import { buildPerson, DEFAULT_AVATAR, SKINS, HAIR_COLORS, HAIR_STYLES, SHIRT_COL
 import { Quest } from './quest.js';
 import { Tutorial } from './tutorial.js';
 import { NavGrid } from './nav.js';
+import { Minimap } from './minimap.js';
 import { QUIZZES } from './quizzes.js';
 import { clamp, damp, makeRng } from './core.js';
 
@@ -31,6 +32,13 @@ const camPos = new THREE.Vector3(0, 12, 26);
 const camLook = new THREE.Vector3(0, 2, 0);
 const camOffset = new THREE.Vector3(0, 9.2, 12.6);
 let camFov = 48;
+// 视角控制：camYaw 为绕人物的水平偏航角（0 = 默认人物前方视角），右侧滑动改变目标角，松手自动回 0
+const CAM_ROT_PER_PX = 0.0085; // 每像素拖动对应的弧度（横向约 740px 可转一整圈）
+let camYaw = 0;
+let camYawTarget = 0;
+let camDrag = null; // { id, lastX, startX, startY, moved }
+let camHintShown = false;
+let minimap = null;
 
 // 人物双击对话
 const lastNpcTap = { id: null, t: 0 };
@@ -224,6 +232,8 @@ function init() {
   avatar.setPosition(SPAWN.x, SPAWN.z);
   avatar.heading = Math.PI;
   avatar.targetHeading = Math.PI;
+  const mmCanvas = document.getElementById('minimapCanvas');
+  if (mmCanvas) minimap = new Minimap(mmCanvas, world);
 
   // 预计算物品中心与半径（用于屏幕空间点击容错）
   scene.updateMatrixWorld(true);
@@ -652,6 +662,10 @@ function enterWorld(resetPos) {
     camPos.copy(camera.position);
     camLook.set(SPAWN.x, 1.4, SPAWN.z - 2);
   }
+  // 每次进入世界都回到默认视角（人物前方）
+  camYaw = 0;
+  camYawTarget = 0;
+  camDrag = null;
   ui.setStars(learned.size);
   if (quest) quest.stop(true);
   const started = tutorial ? tutorial.startIfNeeded(tutorialDone, learned.size) : false;
@@ -666,6 +680,7 @@ function enterWorld(resetPos) {
   if (!audio.voiceSupported) {
     ui.toast('当前浏览器不支持语音朗读，可看图学习单词', 3200);
   }
+  if (!camHintShown) ui.showCamHint(6500);
   if (settings.music) audio.startMusic();
 }
 
@@ -693,7 +708,7 @@ function bindGlobalEvents() {
     }
   });
   window.addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
-  window.addEventListener('blur', () => { keys.clear(); joy.x = 0; joy.y = 0; });
+  window.addEventListener('blur', () => { keys.clear(); joy.x = 0; joy.y = 0; camDrag = null; camYawTarget = 0; });
   document.addEventListener('visibilitychange', () => { if (document.hidden) persist(); });
 
   const canvas = document.getElementById('scene');
@@ -701,6 +716,12 @@ function bindGlobalEvents() {
   canvas.addEventListener('pointerdown', (e) => {
     if (state !== 'world') return;
     activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY, t: e.timeStamp || performance.now() });
+    // 屏幕右侧：按住滑动旋转视角（位移很小仍按点击处理；与左下摇杆、物品点击互不干扰）
+    const w = window.innerWidth;
+    if (camDrag === null && !isSheetOpen() && e.clientX > w * 0.56) {
+      camDrag = { id: e.pointerId, lastX: e.clientX, startX: e.clientX, startY: e.clientY, moved: false };
+      camYawTarget = camYaw; // 从上一次未回正的角度继续转
+    }
   });
   canvas.addEventListener('pointerup', (e) => {
     const down = activePointers.get(e.pointerId);
@@ -718,6 +739,31 @@ function bindGlobalEvents() {
   });
   canvas.addEventListener('pointercancel', (e) => { activePointers.delete(e.pointerId); });
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+  // 视角拖动：移动超过 9px 才算旋转（否则仍是一次点击）
+  window.addEventListener('pointermove', (e) => {
+    if (!camDrag || e.pointerId !== camDrag.id) return;
+    const dx = e.clientX - camDrag.lastX;
+    camDrag.lastX = e.clientX;
+    if (!camDrag.moved) {
+      if (Math.hypot(e.clientX - camDrag.startX, e.clientY - camDrag.startY) <= 9) return;
+      camDrag.moved = true;
+      activePointers.delete(e.pointerId); // 旋转手势不再触发点击 / 点地行走
+      if (!camHintShown) { camHintShown = true; ui.hideCamHint(); }
+    }
+    camYawTarget -= dx * CAM_ROT_PER_PX;
+    // 归一到 [-π, π]，可连续 360° 旋转
+    if (camYawTarget > Math.PI) camYawTarget -= Math.PI * 2;
+    else if (camYawTarget < -Math.PI) camYawTarget += Math.PI * 2;
+  });
+  const endCamDrag = (e) => {
+    if (!camDrag) return;
+    if (e && e.pointerId !== undefined && e.pointerId !== camDrag.id) return;
+    camDrag = null;
+    camYawTarget = 0; // 松开手指：自动平滑回到人物前方视角
+  };
+  window.addEventListener('pointerup', endCamDrag);
+  window.addEventListener('pointercancel', endCamDrag);
 }
 
 function buildDprSteps() {
@@ -1181,9 +1227,9 @@ const ptrV = new THREE.Vector3();
 function pointerSafe() {
   const w = window.innerWidth;
   const h = window.innerHeight;
-  if (h < 500) return { pad: 44, top: 74, bottom: 112 };
-  if (w < 760) return { pad: 48, top: 152, bottom: 200 };
-  return { pad: 56, top: 120, bottom: 190 };
+  if (h < 500) return { pad: 44, top: 176, bottom: 112 };
+  if (w < 760) return { pad: 48, top: 216, bottom: 200 };
+  return { pad: 56, top: 210, bottom: 190 };
 }
 
 /** 计算目标物品的方向指示：屏幕内→目标上方跳动箭头；屏幕外→屏幕边缘方向箭头 + 距离 */
@@ -1203,14 +1249,20 @@ function computePointer(item, safe = { pad: 56, top: 120, bottom: 190 }) {
   if (inside) {
     return { x: sx, y: Math.max(safe.top, sy - 70), angle: 90, onTarget: true, dist };
   }
-  // 相机固定朝北（-Z）：屏幕右 = +X，屏幕上 = -Z
+  // 按镜头当前朝向换算屏幕方向：镜头朝前（默认 -Z）时屏幕右 = +X、屏幕上 = -Z
   const dx = tx - camera.position.x;
   const dz = tz - camera.position.z;
-  const ang = inFront ? Math.atan2(dx, -dz) : Math.atan2(-dx, dz);
+  const cyaw = Math.cos(camYaw);
+  const syaw = Math.sin(camYaw);
+  let rdx = dx * cyaw - dz * syaw;
+  let rdz = dx * syaw + dz * cyaw;
+  if (!inFront) { rdx = -rdx; rdz = -rdz; }
+  const rlen = Math.hypot(rdx, rdz) || 1;
+  const ang = Math.atan2(rdx, -rdz);
   const cx = w / 2;
   const cy = (safe.top + (h - safe.bottom)) / 2;
-  const dirX = Math.sin(ang);
-  const dirY = -Math.cos(ang);
+  const dirX = rdx / rlen;
+  const dirY = rdz / rlen;
   const minX = safe.pad;
   const maxX = w - safe.pad;
   const minY = safe.top;
@@ -1222,6 +1274,14 @@ function computePointer(item, safe = { pad: 56, top: 120, bottom: 190 }) {
   if (dirY < -0.0001) tt = Math.min(tt, (minY - cy) / dirY);
   if (!isFinite(tt)) tt = 0;
   return { x: cx + dirX * tt, y: cy + dirY * tt, angle: (ang * 180) / Math.PI - 90, onTarget: false, dist };
+}
+
+/** 角度阻尼：沿最短弧从 cur 平滑靠近 target */
+function dampAngle(cur, target, rate, dt) {
+  let diff = target - cur;
+  while (diff > Math.PI) diff -= Math.PI * 2;
+  while (diff < -Math.PI) diff += Math.PI * 2;
+  return cur + diff * (1 - Math.exp(-rate * dt));
 }
 
 function updateWorld(dt, t) {
@@ -1240,6 +1300,15 @@ function updateWorld(dt, t) {
   if (ilen > 1) {
     ix /= ilen;
     iz /= ilen;
+  }
+  // 视角旋转后，摇杆与方向键以镜头前方为准（镜头未旋转时与原方向完全一致）
+  if (camYaw !== 0 && (ix !== 0 || iz !== 0)) {
+    const cy = Math.cos(camYaw);
+    const sy = Math.sin(camYaw);
+    const wx = ix * cy + iz * sy;
+    const wz = -ix * sy + iz * cy;
+    ix = wx;
+    iz = wz;
   }
 
   let tvx = 0, tvz = 0;
@@ -1326,15 +1395,40 @@ function updateWorld(dt, t) {
     speed: speedNow,
   });
 
-  // 相机跟随
-  const desired = tmpV.set(pos.x * 0.88, camOffset.y, pos.z * 0.88 + camOffset.z);
-  const k = 1 - Math.exp(-4.2 * dt);
+  // 视角偏航：拖动时紧跟手势，松手后自动平滑回正到人物前方视角
+  camYaw = dampAngle(camYaw, camYawTarget, camDrag ? 24 : 5.2, dt);
+  // 归一到 [-π, π]（与 2π 等价，保证状态干净、回正判定准确）
+  if (camYaw > Math.PI) camYaw -= Math.PI * 2;
+  else if (camYaw < -Math.PI) camYaw += Math.PI * 2;
+  if (camYawTarget === 0 && Math.abs(camYaw) < 0.002) camYaw = 0;
+
+  // 相机跟随：绕人物做水平旋转（camYaw = 0 时与原来的越肩视角完全一致）
+  const orbitZ = camOffset.z;
+  const desired = tmpV.set(
+    pos.x * 0.88 + Math.sin(camYaw) * orbitZ,
+    camOffset.y,
+    pos.z * 0.88 + Math.cos(camYaw) * orbitZ
+  );
+  const k = 1 - Math.exp(-(camDrag ? 10 : 4.2) * dt);
   camPos.lerp(desired, k);
   camera.position.copy(camPos);
-  camLook.x = damp(camLook.x, pos.x, 5, dt);
+  const lookRate = camDrag ? 10 : 5;
+  camLook.x = damp(camLook.x, pos.x, lookRate, dt);
   camLook.y = damp(camLook.y, 1.35, 5, dt);
-  camLook.z = damp(camLook.z, pos.z - 0.5, 5, dt);
+  camLook.z = damp(camLook.z, pos.z - 0.5, lookRate, dt);
   camera.lookAt(camLook);
+
+  // 左上角小地图：随人物位置、朝向与镜头偏航实时刷新
+  if (minimap) {
+    const marks = [];
+    if (quest && quest.active && quest.targetItem) {
+      marks.push({ x: quest.targetItem.baseX, z: quest.targetItem.baseZ, core: '#ffc93d', color: 'rgba(255, 190, 60, 0.4)' });
+    }
+    if (tutorial && tutorial.active && tutorial.targetItem) {
+      marks.push({ x: tutorial.targetItem.baseX, z: tutorial.targetItem.baseZ, core: '#6fd0ff', color: 'rgba(110, 208, 255, 0.4)' });
+    }
+    minimap.update(pos.x, pos.z, camYaw, avatar.heading, marks, t);
+  }
 
   // 靠近时把提示淡出
   if (speedNow > 1.5) {
@@ -1558,6 +1652,18 @@ function boot() {
     get lastNpcTap() { return lastNpcTap; },
     get quest() { return quest; },
     get tutorial() { return tutorial; },
+    get camYaw() { return camYaw; },
+    get camYawTarget() { return camYawTarget; },
+    get camDrag() { return camDrag; },
+    get minimap() { return minimap; },
+    /** 测试用：直接设置镜头偏航（hold=true 时保持不回正） */
+    setCamYaw(v, hold = false) {
+      let a = v;
+      while (a > Math.PI) a -= Math.PI * 2;
+      while (a < -Math.PI) a += Math.PI * 2;
+      camYaw = a;
+      camYawTarget = hold ? a : 0;
+    },
     get progress() { return progress; },
     get installPrompt() { return installPrompt; },
     get stats() { return stats; },

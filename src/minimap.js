@@ -1,0 +1,400 @@
+// 左上角小地图：世界俯视总览、当前位置标记、随视角旋转（类似 MOBA 小地图）
+import { CATEGORIES } from './layout.js';
+import { PATHS, WORLD_RADIUS } from './world.js';
+
+const TAU = Math.PI * 2;
+const HALF = 48;            // 静态地图覆盖的世界半径（米）：[-48, 48]
+const S = 768;              // 静态地图像素尺寸（足够清晰，又省内存与绘制开销）
+const PPM = S / (HALF * 2); // 静态地图像素 / 米
+
+// 主要区域（与 world.js 的 CLEAR 对应，换成了更适合地图的配色）
+const ZONES = [
+  { x: 0, z: -0.6, r: 7.0, fill: '#ffeac6', stroke: '#eec98b' },          // 中央广场
+  { x: 4.6, z: 14.5, r: 3.5, fill: '#ffd9e2', stroke: '#f2aec0' },        // 野餐区
+  { x: -26, z: 21, r: 8.8, fill: '#f8e3c4', stroke: '#e2bf8c' },          // 小镇
+  { x: 27, z: 27, rx: 9.4, rz: 7.4, fill: '#ffe4a8', stroke: '#edc675' }, // 游乐场沙地
+  { x: 29, z: -23, rx: 10.0, rz: 7.6, fill: '#a9e8b6', stroke: '#77c489' }, // 运动场
+  { x: -25.5, z: -26.5, r: 5.5, fill: '#d3ecb6', stroke: '#a6cd88' },     // 露营区
+];
+
+// 地标（取世界物品自身的 emoji）
+const LANDMARKS = ['fountain', 'shop', 'slide', 'sandcastle', 'tent', 'campfire', 'goal', 'house', 'windmill', 'bus'];
+
+const EMOJI_FONT = '"Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", "Segoe UI Symbol", sans-serif';
+
+function rngSeed(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function ellipse(ctx, x, z, rx, rz, fill, stroke, lw) {
+  ctx.beginPath();
+  ctx.ellipse(S / 2 + x * PPM, S / 2 + z * PPM, rx * PPM, rz * PPM, 0, 0, TAU);
+  if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+  if (stroke) { ctx.lineWidth = lw || 4; ctx.strokeStyle = stroke; ctx.stroke(); }
+}
+
+export class Minimap {
+  constructor(canvas, world, opts = {}) {
+    this.canvas = canvas;
+    this.ctx = canvas.getContext('2d');
+    this.world = world;
+    this.viewRadius = opts.viewRadius || 23; // 以人物为中心，显示周围约 23 米的半径
+    this.cssSize = 0;
+    this.dpr = 1;
+    this.last = { x: 0, z: 0, yaw: 0, heading: 0, markers: 0 };
+    this._sig = '';
+    this._t = -1;
+    this._static = this._buildStatic();
+  }
+
+  resize() {
+    const c = this.canvas;
+    const css = c.clientWidth;
+    if (!css) return false;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    if (css !== this.cssSize || dpr !== this.dpr) {
+      this.cssSize = css;
+      this.dpr = dpr;
+      c.width = Math.round(css * dpr);
+      c.height = Math.round(css * dpr);
+      this._sig = '';
+    }
+    return true;
+  }
+
+  // ---------------------------------------------------------- 静态地图（只画一次）
+  _buildStatic() {
+    const c = document.createElement('canvas');
+    c.width = S;
+    c.height = S;
+    const ctx = c.getContext('2d');
+    const cx = S / 2;
+    const cy = S / 2;
+    const R = WORLD_RADIUS * PPM;
+    const rnd = rngSeed(20261225);
+
+    // 世界之外：深一点的草地底色
+    ctx.fillStyle = '#74b563';
+    ctx.fillRect(0, 0, S, S);
+
+    // 世界圆盘：柔和草地渐变
+    const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, R);
+    g.addColorStop(0, '#c3ee9f');
+    g.addColorStop(0.62, '#a9e188');
+    g.addColorStop(1, '#8fd274');
+    ctx.beginPath();
+    ctx.arc(cx, cy, R, 0, TAU);
+    ctx.fillStyle = g;
+    ctx.fill();
+
+    // 草地深浅斑块，增加手绘感
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(cx, cy, R, 0, TAU);
+    ctx.clip();
+    for (let i = 0; i < 170; i++) {
+      const a = rnd() * TAU;
+      const rr = Math.sqrt(rnd()) * R;
+      const px = cx + Math.cos(a) * rr;
+      const py = cy + Math.sin(a) * rr;
+      const pr = (14 + rnd() * 34) * PPM * 0.1;
+      ctx.beginPath();
+      ctx.arc(px, py, pr * 6, 0, TAU);
+      ctx.fillStyle = rnd() > 0.5 ? 'rgba(206, 242, 168, 0.22)' : 'rgba(112, 190, 96, 0.20)';
+      ctx.fill();
+    }
+    ctx.restore();
+
+    // 区域底色
+    for (const z of ZONES) {
+      ellipse(ctx, z.x, z.z, z.r || z.rx, z.r || z.rz, z.fill, z.stroke, 5);
+    }
+
+    // 运动场：白色边线 + 中线 + 中圈
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.ellipse(cx + 29 * PPM, cy - 23 * PPM, 8.6 * PPM, 6.2 * PPM, 0, 0, TAU);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(cx + (29 - 8.6) * PPM, cy - 23 * PPM);
+    ctx.lineTo(cx + (29 + 8.6) * PPM, cy - 23 * PPM);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(cx + 29 * PPM, cy - 23 * PPM, 1.9 * PPM, 0, TAU);
+    ctx.stroke();
+    ctx.restore();
+
+    // 小路
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    for (const pass of [0, 1]) {
+      for (const [x1, z1, x2, z2, w] of PATHS) {
+        ctx.beginPath();
+        ctx.moveTo(cx + x1 * PPM, cy + z1 * PPM);
+        ctx.lineTo(cx + x2 * PPM, cy + z2 * PPM);
+        ctx.lineWidth = w * PPM + (pass === 0 ? 8 : 0);
+        ctx.strokeStyle = pass === 0 ? '#dfc791' : '#f9ebc6';
+        ctx.stroke();
+      }
+    }
+
+    // 池塘（沙岸 + 水面 + 波纹 + 荷叶）
+    ellipse(ctx, -15, 4.6, 8.2, 5.9, '#f2ddb0', '#e2c790', 4);
+    ellipse(ctx, -15, 4.6, 6.6, 4.5, '#63cdf0', '#4fb9e0', 4);
+    ellipse(ctx, -15.4, 4.1, 4.4, 2.7, 'rgba(255,255,255,0.28)', null);
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255,255,255,0.75)';
+    ctx.lineWidth = 3;
+    for (const [dx, dz, w] of [[-1.2, -0.6, 2.2], [1.0, 0.9, 1.7], [-0.2, 1.8, 1.2]]) {
+      ctx.beginPath();
+      ctx.ellipse(cx + (-15 + dx) * PPM, cy + (4.6 + dz) * PPM, w * PPM * 0.5, w * PPM * 0.16, 0, 0, TAU);
+      ctx.stroke();
+    }
+    ctx.restore();
+    for (const [lx, lz] of [[-18.0, 3.6], [-13.6, 5.2], [-15.8, 6.4], [-11.8, 3.2]]) {
+      ctx.beginPath();
+      ctx.arc(cx + lx * PPM, cy + lz * PPM, 0.55 * PPM, 0, TAU);
+      ctx.fillStyle = '#5fc26a';
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(cx + lx * PPM - 2, cy + lz * PPM - 2, 0.22 * PPM, 0, TAU);
+      ctx.fillStyle = '#ffd1e3';
+      ctx.fill();
+    }
+
+    // 广场喷泉点缀
+    ctx.beginPath();
+    ctx.arc(cx + 0 * PPM, cy - 0.6 * PPM, 2.3 * PPM, 0, TAU);
+    ctx.fillStyle = '#a9e4f5';
+    ctx.fill();
+    ctx.lineWidth = 5;
+    ctx.strokeStyle = '#ffffff';
+    ctx.stroke();
+
+    // 物品小圆点（按分类着色）
+    const catColor = {};
+    for (const k of Object.keys(CATEGORIES)) catColor[k] = CATEGORIES[k].color;
+    const landmarks = [];
+    const npcs = [];
+    for (const it of this.world.items) {
+      const d = it.data;
+      if (d.word === 'water') continue;
+      if (d.kind === 'npc') { npcs.push(it); continue; }
+      if (LANDMARKS.includes(d.word)) { landmarks.push(it); continue; }
+      const x = cx + it.baseX * PPM;
+      const y = cy + it.baseZ * PPM;
+      const rr = d.cat === 'nature' ? 7 : 5.5;
+      ctx.beginPath();
+      ctx.arc(x, y, rr, 0, TAU);
+      ctx.fillStyle = catColor[d.cat] || '#ffffff';
+      ctx.globalAlpha = d.cat === 'nature' ? 0.85 : 0.92;
+      ctx.fill();
+      ctx.globalAlpha = 1;
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+      ctx.stroke();
+    }
+
+    // 人物：粉色圆点 + 白边
+    for (const it of npcs) {
+      const x = cx + it.baseX * PPM;
+      const y = cy + it.baseZ * PPM;
+      ctx.beginPath();
+      ctx.arc(x, y, 10, 0, TAU);
+      ctx.fillStyle = '#ff7fae';
+      ctx.fill();
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = '#ffffff';
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(x - 3, y - 3, 3, 0, TAU);
+      ctx.fillStyle = 'rgba(255,255,255,0.65)';
+      ctx.fill();
+    }
+
+    // 地标 emoji
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = `54px ${EMOJI_FONT}`;
+    for (const it of landmarks) {
+      const x = cx + it.baseX * PPM;
+      const y = cy + it.baseZ * PPM;
+      ctx.beginPath();
+      ctx.arc(x, y, 32, 0, TAU);
+      ctx.fillStyle = 'rgba(255,255,255,0.86)';
+      ctx.fill();
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = 'rgba(255,255,255,0.95)';
+      ctx.stroke();
+      ctx.fillText(it.data.emoji || '⭐', x, y + 2);
+    }
+
+    // 世界圆盘描边
+    ctx.beginPath();
+    ctx.arc(cx, cy, R, 0, TAU);
+    ctx.lineWidth = 12;
+    ctx.strokeStyle = '#5ea750';
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(cx, cy, R - 8, 0, TAU);
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+    ctx.stroke();
+
+    return c;
+  }
+
+  /**
+   * 重绘小地图（每帧调用）
+   * @param {number} x 人物世界 X
+   * @param {number} z 人物世界 Z
+   * @param {number} yaw 相机偏航（0 = 默认人物前方视角；地图按同角度旋转，镜头前方始终朝上）
+   * @param {number} heading 人物朝向（弧度）
+   * @param {Array<{x:number,z:number,color?:string,core?:string}>} markers 任务 / 引导目标
+   * @param {number} t 累计时间（脉冲动画）
+   */
+  update(x, z, yaw, heading, markers = [], t = 0) {
+    // 节流：静止时不重绘（省电）；有任务目标时约 12fps 脉冲；移动 / 旋转时约 30fps
+    const hasMark = markers.length > 0;
+    const minGap = hasMark ? 0.08 : 0.03;
+    if (t - this._t < minGap) return;
+    const sig = x.toFixed(2) + ',' + z.toFixed(2) + ',' + yaw.toFixed(3) + ',' + heading.toFixed(2) + ',' + (hasMark ? markers.map((m) => m.x.toFixed(1) + ':' + m.z.toFixed(1)).join('|') : '');
+    if (!hasMark && sig === this._sig) { this._t = t; return; }
+    if (!this.resize()) return;
+    this._sig = sig;
+    this._t = t;
+    const ctx = this.ctx;
+    const size = this.cssSize;
+    const half = size / 2;
+    const ppm = half / this.viewRadius; // 屏幕 CSS 像素 / 米
+
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    ctx.clearRect(0, 0, size, size);
+
+    // 圆角裁剪
+    ctx.save();
+    const r = size * 0.2;
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(0, 0, size, size, r);
+    else {
+      ctx.moveTo(r, 0);
+      ctx.arcTo(size, 0, size, size, r);
+      ctx.arcTo(size, size, 0, size, r);
+      ctx.arcTo(0, size, 0, 0, r);
+      ctx.arcTo(0, 0, size, 0, r);
+      ctx.closePath();
+    }
+    ctx.clip();
+
+    // 世界之外的地色
+    ctx.fillStyle = '#74b563';
+    ctx.fillRect(0, 0, size, size);
+
+    // 旋转 + 缩放后的静态地图（人物始终位于地图中心）
+    const k = ppm / PPM;
+    ctx.save();
+    ctx.translate(half, half);
+    ctx.rotate(yaw);
+    ctx.scale(k, k);
+    ctx.drawImage(this._static, -(S / 2 + x * PPM), -(S / 2 + z * PPM));
+    ctx.restore();
+
+    // 视野扇形（镜头前方 = 地图上方）
+    const fov = 0.58;
+    const grad = ctx.createRadialGradient(half, half, 1, half, half, half);
+    grad.addColorStop(0, 'rgba(255,255,255,0.5)');
+    grad.addColorStop(0.5, 'rgba(255,255,255,0.16)');
+    grad.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.moveTo(half, half);
+    ctx.arc(half, half, half, -Math.PI / 2 - fov, -Math.PI / 2 + fov);
+    ctx.closePath();
+    ctx.fill();
+
+    // 任务 / 引导目标标记（超出范围时贴在圆盘边缘）
+    const cosY = Math.cos(yaw);
+    const sinY = Math.sin(yaw);
+    for (const m of markers) {
+      const rx = m.x - x;
+      const rz = m.z - z;
+      let px = (rx * cosY - rz * sinY) * ppm;
+      let py = (rx * sinY + rz * cosY) * ppm;
+      const lim = half - 11;
+      const len = Math.hypot(px, py);
+      if (len > lim) {
+        px = (px / len) * lim;
+        py = (py / len) * lim;
+      }
+      const pulse = 0.5 + 0.5 * Math.sin(t * 4.2);
+      ctx.save();
+      ctx.translate(half + px, half + py);
+      ctx.beginPath();
+      ctx.arc(0, 0, 7 + pulse * 4, 0, TAU);
+      ctx.fillStyle = m.color || 'rgba(255, 190, 60, 0.35)';
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(0, 0, 4.2, 0, TAU);
+      ctx.fillStyle = m.core || '#ffc93d';
+      ctx.fill();
+      ctx.lineWidth = 1.6;
+      ctx.strokeStyle = '#ffffff';
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 当前位置标记：带朝向的橙色小箭头
+    ctx.save();
+    ctx.translate(half, half);
+    ctx.rotate(Math.PI - (heading - yaw));
+    ctx.beginPath();
+    ctx.arc(0, 0, size * 0.085, 0, TAU);
+    ctx.fillStyle = 'rgba(255,255,255,0.36)';
+    ctx.fill();
+    const s = Math.max(6.5, size * 0.058);
+    ctx.beginPath();
+    ctx.moveTo(0, -s * 1.3);
+    ctx.lineTo(s * 0.98, s * 0.95);
+    ctx.lineTo(0, s * 0.42);
+    ctx.lineTo(-s * 0.98, s * 0.95);
+    ctx.closePath();
+    ctx.fillStyle = '#ff8a2b';
+    ctx.fill();
+    ctx.lineWidth = 1.8;
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = '#ffffff';
+    ctx.stroke();
+    ctx.restore();
+
+    // 指南针：地图边缘的 "N"，随视角旋转
+    const nx = half + Math.sin(yaw) * (half - 10);
+    const ny = half - Math.cos(yaw) * (half - 10);
+    ctx.beginPath();
+    ctx.arc(nx, ny, 7.6, 0, TAU);
+    ctx.fillStyle = 'rgba(40, 50, 78, 0.78)';
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 9px "Segoe UI", Arial, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('N', nx, ny + 0.5);
+
+    // 内描边
+    ctx.beginPath();
+    ctx.arc(half, half, half - 1, 0, TAU);
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = 'rgba(255,255,255,0.5)';
+    ctx.stroke();
+    ctx.restore();
+
+    this.last = { x, z, yaw, heading, markers: markers.length };
+  }
+}

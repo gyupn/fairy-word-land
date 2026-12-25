@@ -94,6 +94,9 @@
     <!-- 世界内 HUD -->
     <div id="hud" class="hidden">
       <div class="hud-topleft">
+        <div id="minimap" class="minimap" aria-label="地图总览">
+          <canvas id="minimapCanvas"></canvas>
+        </div>
         <button id="btnCollectionTop" class="pill pill-star" aria-label="打开单词本">
           <span class="pill-icon">⭐</span><span id="starCount">0</span><span class="pill-label">已收集</span>
         </button>
@@ -162,6 +165,9 @@
           <button id="btnDlgClose" class="dlg-btn dlg-close" aria-label="关闭">✕</button>
         </div>
       </div>
+
+      <!-- 视角旋转提示（首次进入世界时短暂显示） -->
+      <div id="camHint" class="cam-hint hidden">↔ 右侧滑动 转动视角</div>
 
       <!-- 跟读录音条 -->
       <div id="recBar" class="rec-bar">

@@ -53,6 +53,7 @@ export class UI {
       this.hideTutorial();
       this.setPointer(null);
       this.setRecBar(null);
+      this.hideCamHint();
     }
   }
 
@@ -487,6 +488,22 @@ export class UI {
     el.classList.add('show');
     clearTimeout(this._toastTimer);
     this._toastTimer = setTimeout(() => el.classList.remove('show'), ms);
+  }
+
+  /** 首次进入世界时短暂提示"右侧滑动转视角" */
+  showCamHint(ms = 6000) {
+    const el = $('camHint');
+    if (!el) return;
+    el.classList.remove('hidden');
+    clearTimeout(this._camHintTimer);
+    if (ms > 0) this._camHintTimer = setTimeout(() => el.classList.add('hidden'), ms);
+  }
+
+  hideCamHint() {
+    const el = $('camHint');
+    if (!el) return;
+    clearTimeout(this._camHintTimer);
+    el.classList.add('hidden');
   }
 
   showRotateTip(ms = 3600) {
