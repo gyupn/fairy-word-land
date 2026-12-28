@@ -1,4 +1,5 @@
-// P2 专项验证：左上角小地图（实时位置 / 随视角旋转 / 任务标记）与右侧滑动视角控制（360° 旋转 + 松手回正）
+// P2 专项验证：左上角小地图（实时位置 / 随视角旋转 / 任务标记）+ 右侧滑动全方向视角控制
+// （水平 360° + 上下俯仰，松手后保持当前视角不再自动回正）
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -44,6 +45,48 @@ const check = (id, name, ok, extra = '') => {
 };
 const shot = (n) => page.screenshot({ path: path.join(OUT, `${n}.png`) });
 const wait = (ms) => page.waitForTimeout(ms);
+
+// 等视角阻尼收敛到目标（无头环境帧率低，用轮询代替固定等待）
+async function settleCam(timeoutMs = 6000) {
+  const t0 = Date.now();
+  while (Date.now() - t0 < timeoutMs) {
+    const ok = await page.evaluate(() => {
+      const F = window.__fairy;
+      return Math.abs(F.camYaw - F.camYawTarget) < 0.01 && Math.abs(F.camPitch - F.camPitchTarget) < 0.01 && !F.camDrag;
+    });
+    if (ok) return true;
+    await wait(150);
+  }
+  return false;
+}
+// 等相机位置收敛到当前视角对应的球面轨道（无头环境相机跟随有滞后）
+async function settleOrbit(timeoutMs = 8000) {
+  const t0 = Date.now();
+  while (Date.now() - t0 < timeoutMs) {
+    const ok = await page.evaluate(() => {
+      const F = window.__fairy;
+      const p = F.avatar.position, c = F.camera.position;
+      const dx = c.x - p.x * 0.88, dz = c.z - p.z * 0.88;
+      const eh = Math.cos(F.camPitch) * F.camRadius, ey = Math.sin(F.camPitch) * F.camRadius;
+      return Math.abs(Math.hypot(dx, dz) - eh) < 0.25 && Math.abs(c.y - ey) < 0.25 && Math.abs(Math.atan2(dx, dz) - F.camYaw) < 0.03;
+    });
+    if (ok) return true;
+    await wait(150);
+  }
+  return false;
+}
+// 读相机相对人物的轨道状态
+const readOrbit = () => page.evaluate(() => {
+  const F = window.__fairy;
+  const p = F.avatar.position, c = F.camera.position;
+  const dx = c.x - p.x * 0.88, dz = c.z - p.z * 0.88;
+  return {
+    yaw: F.camYaw, yawT: F.camYawTarget, pitch: F.camPitch, pitchT: F.camPitchTarget,
+    camX: c.x, camY: c.y, camZ: c.z, px: p.x, pz: p.z,
+    orbitH: Math.hypot(dx, dz), orbitR: Math.hypot(dx, c.y, dz), orbitAng: Math.atan2(dx, dz),
+    mmYaw: F.minimap.last.yaw, drag: !!F.camDrag,
+  };
+});
 
 await page.goto(URL_BASE, { waitUntil: 'load' });
 await page.waitForFunction(() => window.__fairy && window.__fairy.state === 'home', null, { timeout: 20000 });
@@ -107,7 +150,7 @@ const markerPix = await page.evaluate(() => {
 });
 check('P2-2', '小地图中心绘制橙色当前位置标记', markerPix >= 8, `orange px=${markerPix}`);
 
-// ============================================================ P2-3 右侧滑动：视角 360° 旋转，地图跟随旋转
+// ============================================================ P2-3 右侧横向滑动：水平 360° 旋转，地图跟随旋转
 await page.evaluate(() => { const a = window.__fairy.avatar; a.setPosition(0, 8.6); a.heading = Math.PI; a.targetHeading = Math.PI; });
 await wait(600);
 const camBefore = await page.evaluate(() => ({ x: window.__fairy.camera.position.x, z: window.__fairy.camera.position.z, yaw: window.__fairy.camYaw }));
@@ -120,8 +163,8 @@ for (let i = 0; i < 24; i++) {
   await wait(25);
   dragSamples.push(await page.evaluate(() => ({ target: window.__fairy.camYawTarget, yaw: window.__fairy.camYaw, camX: window.__fairy.camera.position.x, camZ: window.__fairy.camera.position.z, mmYaw: window.__fairy.minimap.last.yaw, moving: !!(window.__fairy.camDrag && window.__fairy.camDrag.moved) })));
 }
-await wait(250);
-const mid = await page.evaluate(() => ({ yaw: window.__fairy.camYaw, target: window.__fairy.camYawTarget, camX: window.__fairy.camera.position.x, camZ: window.__fairy.camera.position.z, mmYaw: window.__fairy.minimap.last.yaw, camDrag: !!window.__fairy.camDrag }));
+await wait(400);
+const mid = await page.evaluate(() => ({ yaw: window.__fairy.camYaw, target: window.__fairy.camYawTarget, camX: window.__fairy.camera.position.x, camZ: window.__fairy.camera.position.z, mmYaw: window.__fairy.minimap.last.yaw, camDrag: !!window.__fairy.camDrag, pitch: window.__fairy.camPitch, pitchBase: window.__fairy.camPitchBase }));
 await shot('78-p2-rotated');
 // 累计旋转角度（按最短弧展开）
 let unwrapped = 0;
@@ -132,62 +175,123 @@ for (let i = 1; i < dragSamples.length; i++) {
   unwrapped += d;
 }
 const moved = dragSamples.filter((s) => s.moving).length;
-check('P2-3', '右侧按住滑动可旋转视角（相机绕人物转动，地图同步旋转）', moved >= 20 && Math.abs(mid.yaw) > 1.5 && Math.abs(mid.yaw - mid.target) < 0.15 && Math.abs(mid.mmYaw - mid.yaw) < 0.05 && Math.hypot(mid.camX - camBefore.x, mid.camZ - camBefore.z) > 3, JSON.stringify({ yaw: +mid.yaw.toFixed(2), mmYaw: +mid.mmYaw.toFixed(2), camMove: +Math.hypot(mid.camX - camBefore.x, mid.camZ - camBefore.z).toFixed(1) }));
+check('P2-3', '右侧横向滑动可旋转视角（相机绕人物转动，地图同步旋转）', moved >= 20 && Math.abs(mid.yaw) > 1.5 && Math.abs(mid.yaw - mid.target) < 0.15 && Math.abs(mid.mmYaw - mid.yaw) < 0.05 && Math.hypot(mid.camX - camBefore.x, mid.camZ - camBefore.z) > 3, JSON.stringify({ yaw: +mid.yaw.toFixed(2), mmYaw: +mid.mmYaw.toFixed(2), camMove: +Math.hypot(mid.camX - camBefore.x, mid.camZ - camBefore.z).toFixed(1) }));
 check('P2-3', '可 360° 连续旋转（单次横向滑动累计转过一整圈）', unwrapped > Math.PI * 2 - 0.15, `unwrapped=${unwrapped.toFixed(2)} rad`);
+check('P2-3', '纯横向滑动不会改变俯仰角', Math.abs(mid.pitch - mid.pitchBase) < 0.02, JSON.stringify({ pitch: +mid.pitch.toFixed(3), base: +mid.pitchBase.toFixed(3) }));
 
 // 拖动过程中不触发点击 / 点地行走
 const noTap = await page.evaluate(() => ({ walk: window.__fairy.walkPath, word: window.__fairy.ui._lastWord ? window.__fairy.ui._lastWord.word : null }));
 check('P2-3', '右侧拖动旋转不会误触发点地行走或点击物品', noTap.walk === null, JSON.stringify(noTap));
 
-// ============================================================ P2-4 松开手指自动回正到人物前方视角
+// ============================================================ P2-4 松开手指：保持当前视角不变（不再自动回正）
+const heldYaw = mid.target;
 await page.mouse.up();
-// 等回正动画结束（无头环境帧率低，用轮询代替固定等待）
-for (let i = 0; i < 40; i++) {
-  await wait(200);
-  const y = await page.evaluate(() => Math.abs(window.__fairy.camYaw));
-  if (y < 0.01) break;
-}
-await wait(300);
-const after = await page.evaluate(() => {
-  const F = window.__fairy; const p = F.avatar.position;
-  return { yaw: F.camYaw, target: F.camYawTarget, camX: F.camera.position.x, camZ: F.camera.position.z, px: p.x, pz: p.z, mmYaw: F.minimap.last.yaw, drag: !!F.camDrag };
-});
-check('P2-4', '松开手指后自动平滑回正到人物前方视角', !after.drag && after.target === 0 && Math.abs(after.yaw) < 0.02 && Math.abs(after.mmYaw) < 0.02 && after.camZ > after.pz + 8 && Math.abs(after.camX - after.px * 0.88) < 0.8, JSON.stringify({ yaw: +after.yaw.toFixed(3), camOffset: [+(after.camX - after.px * 0.88).toFixed(2), +(after.camZ - after.pz * 0.88).toFixed(2)] }));
+await settleCam();
+const after = await readOrbit();
+await wait(1500);
+const after2 = await readOrbit();
+check('P2-4', '松开手指后保持当前视角不变（不再自动回正到人物前方）', !after.drag && Math.abs(after.yaw - heldYaw) < 0.05 && Math.abs(after.yawT - after.yaw) < 0.01 && Math.abs(after.yaw) > 1.5 && Math.abs(after2.yaw - after.yaw) < 0.01 && Math.abs(after2.pitch - after.pitch) < 0.01 && Math.abs(after.mmYaw - after.yaw) < 0.05 && Math.abs(after.orbitAng - after.yaw) < 0.08, JSON.stringify({ yaw: +after.yaw.toFixed(3), target: +after.yawT.toFixed(3), mmYaw: +after.mmYaw.toFixed(3), orbitAng: +after.orbitAng.toFixed(3), stillAfter1_5s: +after2.yaw.toFixed(3) }));
 
-// ============================================================ P2-5 右侧小位移仍是点击：点物品正常发音
-// 先确保回正动画完全结束
-for (let i = 0; i < 20; i++) {
-  const y = await page.evaluate(() => Math.abs(window.__fairy.camYaw));
-  if (y < 0.01) break;
-  await wait(200);
+// ============================================================ P2-4b 右侧纵向滑动：俯仰角自由调整（上下视角）
+await page.evaluate(() => { window.__fairy.setCamView(0, window.__fairy.camPitchBase); });
+await settleCam();
+await settleOrbit();
+await wait(300);
+const base = await readOrbit();
+const lim = await page.evaluate(() => window.__fairy.camPitchLimits);
+const camR = await page.evaluate(() => window.__fairy.camRadius);
+// 斜向拖动：向左 100px（水平旋转）+ 向上 120px（抬高镜头）
+await page.mouse.move(1100, 480);
+await page.mouse.down();
+for (let i = 0; i < 12; i++) {
+  await page.mouse.move(1100 - (i + 1) * 100 / 12, 480 - (i + 1) * 120 / 12);
+  await wait(20);
 }
-const tapRes = await page.evaluate(() => {
+await wait(500);
+const up = await readOrbit();
+await shot('79-p2-pitch-up');
+await page.mouse.up();
+await settleCam();
+const upHeld = await readOrbit();
+await wait(1200);
+const upHeld2 = await readOrbit();
+const expYaw = 100 * 0.0085, expPitch = Math.min(lim.max, base.pitch + 120 * 0.0048);
+check('P2-4b', '右侧斜向滑动同时改变水平视角与俯仰角（上下左右全方向控制）', Math.abs(up.yaw - expYaw) < 0.12 && Math.abs(up.pitch - expPitch) < 0.08 && up.camY > base.camY + 2 && up.orbitH < base.orbitH - 2 && Math.abs(up.mmYaw - up.yaw) < 0.08, JSON.stringify({ yaw: +up.yaw.toFixed(2), pitch: +up.pitch.toFixed(2), expPitch: +expPitch.toFixed(2), camY: +up.camY.toFixed(1), orbitH: +up.orbitH.toFixed(1), mmYaw: +up.mmYaw.toFixed(2) }));
+check('P2-4b', '上下拖动后松手同样保持视角（水平与俯仰都不回弹）', Math.abs(upHeld.pitch - up.pitch) < 0.06 && Math.abs(upHeld.yaw - up.yaw) < 0.06 && Math.abs(upHeld2.pitch - upHeld.pitch) < 0.01 && Math.abs(upHeld2.yaw - upHeld.yaw) < 0.01, JSON.stringify({ pitch: +upHeld.pitch.toFixed(3), yaw: +upHeld.yaw.toFixed(3), after1_2s: [+upHeld2.yaw.toFixed(3), +upHeld2.pitch.toFixed(3)] }));
+check('P2-4b', '俯仰变化时相机沿球面轨道绕人物移动（与人物距离保持恒定）', Math.abs(up.orbitR - camR) < 0.9 && Math.abs(base.orbitR - camR) < 0.9, JSON.stringify({ rBase: +base.orbitR.toFixed(2), rUp: +up.orbitR.toFixed(2), radius: +camR.toFixed(2) }));
+
+// 向下大幅拖动：俯仰收敛到最低角（不会翻到地下）；向上大幅拖动：收敛到最高角（接近俯视）
+await page.mouse.move(1000, 260);
+await page.mouse.down();
+for (let i = 0; i < 10; i++) { await page.mouse.move(1000, 260 + (i + 1) * 40); await wait(20); }
+await wait(400);
+await page.mouse.up();
+await settleCam();
+await settleOrbit();
+const low = await readOrbit();
+await page.mouse.move(1000, 640);
+await page.mouse.down();
+for (let i = 0; i < 10; i++) { await page.mouse.move(1000, 640 - (i + 1) * 50); await wait(20); }
+await wait(400);
+const highDuring = await readOrbit();
+await page.mouse.up();
+await settleCam();
+await settleOrbit();
+const high = await readOrbit();
+await shot('80-p2-pitch-top');
+check('P2-4b', '俯仰角上下有边界：最低约 15°（贴近平视）、最高约 80°（接近俯视），不会翻转', Math.abs(low.pitch - lim.min) < 0.04 && Math.abs(high.pitch - lim.max) < 0.04 && Math.abs(highDuring.pitchT - lim.max) < 0.001 && low.camY < 5 && high.camY > 13 && high.orbitH < 5, JSON.stringify({ min: lim.min, max: lim.max, lowPitch: +low.pitch.toFixed(3), lowCamY: +low.camY.toFixed(1), highPitch: +high.pitch.toFixed(3), highCamY: +high.camY.toFixed(1), highOrbitH: +high.orbitH.toFixed(1) }));
+
+// 复位默认视角，继续后续测试
+await page.evaluate(() => { window.__fairy.setCamView(0, window.__fairy.camPitchBase); });
+await settleCam();
+await wait(600);
+
+// ============================================================ P2-5 右侧小位移仍是点击：点物品正常发音，且不会改变视角
+// 先在几个候选地点里找一个"有物品投影在屏幕右侧区域"的机位
+const findRightItem = () => page.evaluate(() => {
   const F = window.__fairy;
   const w = innerWidth, h = innerHeight;
-  // 找一个投影在屏幕右侧区域内的物品
   for (const it of F.world.items) {
     if (it.data.word === 'water' || it.data.kind === 'npc' || !it.holder.visible) continue;
     const v = it.center.clone().project(F.camera);
     if (v.z > 1 || v.z < -1) continue;
     const sx = (v.x * 0.5 + 0.5) * w, sy = (-v.y * 0.5 + 0.5) * h;
-    if (sx > w * 0.6 && sx < w * 0.9 && sy > h * 0.25 && sy < h * 0.68) return { x: sx, y: sy, word: it.data.word, before: F.stats.wordTaps[it.data.word] || 0 };
+    if (sx > w * 0.6 && sx < w * 0.9 && sy > h * 0.25 && sy < h * 0.68) return { x: sx, y: sy, word: it.data.word, before: F.stats.wordTaps[it.data.word] || 0, yaw: F.camYaw, pitch: F.camPitch };
   }
   return null;
 });
+let tapRes = await findRightItem();
+if (!tapRes) {
+  for (const w of ['shop', 'slide', 'fountain', 'house', 'tent', 'sandcastle', 'apple']) {
+    await page.evaluate((word) => {
+      const F = window.__fairy;
+      const it = F.world.items.find((i) => i.data.word === word);
+      if (!it) return;
+      const a = F.avatar;
+      a.setPosition(it.baseX - 3.0, it.baseZ + 4.4);
+      a.heading = Math.PI; a.targetHeading = Math.PI;
+      F.setCamView(0, F.camPitchBase);
+    }, w);
+    await wait(700);
+    await settleOrbit();
+    await wait(300);
+    tapRes = await findRightItem();
+    if (tapRes) break;
+  }
+}
 if (tapRes) {
   await page.mouse.click(tapRes.x, tapRes.y);
-  await wait(450);
-  const tapped = await page.evaluate((w) => ({ after: window.__fairy.stats.wordTaps[w] || 0, card: document.getElementById('wordCard').classList.contains('show'), last: window.__fairy.ui._lastWord ? window.__fairy.ui._lastWord.word : null, yaw: window.__fairy.camYaw }), tapRes.word);
-  check('P2-5', '右侧轻点（未滑动）仍是点击物品：正常发音并弹出单词卡', tapped.after > tapRes.before && tapped.card && Math.abs(tapped.yaw) < 0.05, JSON.stringify({ word: tapRes.word, before: tapRes.before, after: tapped.after, yaw: +tapped.yaw.toFixed(3) }));
+  await wait(500);
+  const tapped = await page.evaluate((w) => ({ after: window.__fairy.stats.wordTaps[w] || 0, card: document.getElementById('wordCard').classList.contains('show'), last: window.__fairy.ui._lastWord ? window.__fairy.ui._lastWord.word : null, yaw: window.__fairy.camYaw, pitch: window.__fairy.camPitch }), tapRes.word);
+  check('P2-5', '右侧轻点（未滑动）仍是点击物品：正常发音并弹出单词卡，且不改变视角', tapped.after > tapRes.before && tapped.card && Math.abs(tapped.yaw - tapRes.yaw) < 0.01 && Math.abs(tapped.pitch - tapRes.pitch) < 0.01, JSON.stringify({ word: tapRes.word, before: tapRes.before, after: tapped.after, yaw: +tapped.yaw.toFixed(3), pitch: +tapped.pitch.toFixed(3) }));
 } else {
-  check('P2-5', '右侧轻点（未滑动）仍是点击物品：正常发音并弹出单词卡', false, '右侧区域没有可点击物品');
+  check('P2-5', '右侧轻点（未滑动）仍是点击物品：正常发音并弹出单词卡，且不改变视角', false, '右侧区域没有可点击物品');
 }
 await page.evaluate(() => { window.__fairy.ui.hideWord(); });
 await wait(300);
 
 // ============================================================ P2-6 镜头旋转时摇杆方向以镜头前方为准
-await page.evaluate(() => { const a = window.__fairy.avatar; a.setPosition(0, 8.6); window.__fairy.setCamYaw(-Math.PI / 2, true); });
-// 等相机旋转到位（无头环境帧率低，轮询相机偏移量）
+await page.evaluate(() => { const a = window.__fairy.avatar; a.setPosition(0, 8.6); window.__fairy.setCamView(-Math.PI / 2, window.__fairy.camPitchBase); });
 for (let i = 0; i < 40; i++) {
   await wait(200);
   const ok = await page.evaluate(() => {
@@ -197,7 +301,6 @@ for (let i = 0; i < 40; i++) {
   if (ok) break;
 }
 const p0 = await page.evaluate(() => ({ x: window.__fairy.avatar.position.x, z: window.__fairy.avatar.position.z, yaw: window.__fairy.camYaw }));
-// 在左下空白区按下（浮动摇杆），垂直向上推（自动找一个没有物品遮挡的空地）
 const spot = await page.evaluate(() => {
   const w = innerWidth, h = innerHeight;
   for (const [fx, fy] of [[0.2, 0.72], [0.16, 0.78], [0.12, 0.68], [0.24, 0.82], [0.1, 0.86], [0.3, 0.9], [0.36, 0.66], [0.06, 0.62]]) {
@@ -213,20 +316,21 @@ await page.mouse.down();
 await page.mouse.move(spot.x, spot.y - 30, { steps: 2 });
 await page.mouse.move(spot.x, spot.y - 58, { steps: 2 });
 await wait(1000);
-const joyState = await page.evaluate(() => ({ floating: document.getElementById('joystick').classList.contains('floating'), jx: window.__fairy.ui._joyCx, jy: window.__fairy.ui._joyCy }));
+const joyState = await page.evaluate(() => ({ floating: document.getElementById('joystick').classList.contains('floating') }));
 await page.mouse.up();
 await wait(250);
 const p1 = await page.evaluate(() => ({ x: window.__fairy.avatar.position.x, z: window.__fairy.avatar.position.z }));
 const dx = p1.x - p0.x, dz = p1.z - p0.z;
-check('P2-6', '视角旋转后摇杆方向随镜头（镜头朝东时摇杆向上 = 向东走）', joyState.floating && dx > 0.8 && dx > Math.abs(dz) * 2, JSON.stringify({ yaw: +p0.yaw.toFixed(2), dx: +dx.toFixed(2), dz: +dz.toFixed(2), floating: joyState.floating, spot }));
-await page.evaluate(() => { window.__fairy.setCamYaw(0); const a = window.__fairy.avatar; a.setPosition(0, 8.6); });
-await wait(700);
+check('P2-6', '视角旋转后摇杆方向随镜头（镜头朝东时摇杆向上 = 向东走）', joyState.floating && dx > 0.8 && dx > Math.abs(dz) * 2, JSON.stringify({ yaw: +p0.yaw.toFixed(2), dx: +dx.toFixed(2), dz: +dz.toFixed(2), floating: joyState.floating }));
+await page.evaluate(() => { const F = window.__fairy; F.setCamView(0, F.camPitchBase); F.avatar.setPosition(0, 8.6); });
+await settleCam();
+await wait(600);
 
 // ============================================================ P2-7 任务目标在小地图上显示标记
 await page.evaluate(() => { window.__fairy.quest.start(); });
 await wait(900);
 const qm = await page.evaluate(() => ({ active: window.__fairy.quest.active, target: window.__fairy.quest.targetItem ? window.__fairy.quest.targetItem.data.word : null, markers: window.__fairy.minimap.last.markers }));
-await shot('79-p2-quest-minimap');
+await shot('81-p2-quest-minimap');
 check('P2-7', '听音找物进行中：小地图显示目标位置标记', qm.active && qm.target && qm.markers === 1, JSON.stringify(qm));
 await page.evaluate(() => { window.__fairy.quest.stop(true); });
 await wait(500);
@@ -235,14 +339,14 @@ await wait(500);
 const overlap = await page.evaluate(() => {
   const r = (id) => { const e = document.getElementById(id); const b = e.getBoundingClientRect(); return { l: b.left, t: b.top, r: b.right, b: b.bottom }; };
   const hit = (a, b) => !(a.r <= b.l || b.r <= a.l || a.b <= b.t || b.b <= a.t);
-  const mmR = r('minimap'), wcR = r('wordCard');
+  const mmR = r('minimap');
   document.getElementById('wordCard').classList.add('show');
   const wcShow = r('wordCard');
   return { mm: mmR, wc: wcShow, inter: hit(mmR, wcShow) };
 });
 check('P2-8', '小地图与单词卡等 HUD 不重叠（桌面 1280×760）', !overlap.inter, JSON.stringify({ mm: [Math.round(overlap.mm.r), Math.round(overlap.mm.b)], wc: [Math.round(overlap.wc.l), Math.round(overlap.wc.t)] }));
 
-// ============================================================ P2-9 手机竖屏布局：小地图可见且不与单词卡重叠
+// ============================================================ P2-9 手机竖屏布局：小地图可见且不与单词卡重叠；触摸上下滑动可俯仰
 const mctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
 const mpage = await mctx.newPage();
 const merr = [];
@@ -258,7 +362,6 @@ await mpage.tap('#tutSkip');
 await mpage.waitForTimeout(1300);
 const qOnM = await mpage.evaluate(() => window.__fairy.quest.active);
 if (qOnM) { await mpage.tap('#qbClose'); await mpage.waitForTimeout(500); }
-// 点击苹果弹出单词卡，检查与小地图是否重叠
 await mpage.evaluate(() => {
   const F = window.__fairy;
   const it = F.world.items.find((i) => i.data.word === 'apple');
@@ -271,10 +374,24 @@ const mob = await mpage.evaluate(() => {
   const hit = (a, b) => !(a.r <= b.l || b.r <= a.l || a.b <= b.t || b.b <= a.t);
   const mmR = r('minimap'), wcR = r('wordCard');
   const pill = r('btnCollectionTop');
-  return { mm: mmR, wc: wcR, pill, interWC: hit(mmR, wcR), interPill: hit(mmR, pill), cw: document.getElementById('minimapCanvas').width, cardShown: document.getElementById('wordCard').classList.contains('show') };
+  return { mm: mmR, wc: wcR, pill, interWC: hit(mmR, wcR), interPill: hit(mmR, pill), cw: document.getElementById('minimapCanvas').width, cardShown: document.getElementById('wordCard').classList.contains('show'), base: window.__fairy.camPitchBase, radius: window.__fairy.camRadius };
 });
-await mpage.screenshot({ path: path.join(OUT, '80-p2-mobile.png') });
+await mpage.screenshot({ path: path.join(OUT, '82-p2-mobile.png') });
+// 手机竖屏同样支持上下滑动俯仰
+await mpage.evaluate(() => { const F = window.__fairy; F.setCamView(0, F.camPitchBase); });
+await mpage.waitForTimeout(900);
+const mBefore = await mpage.evaluate(() => ({ pitch: window.__fairy.camPitch, y: window.__fairy.camera.position.y }));
+await mpage.evaluate(() => {
+  const canvas = document.getElementById('scene');
+  const fire = (type, x, y) => canvas.dispatchEvent(new PointerEvent(type, { pointerId: 31, pointerType: 'touch', isPrimary: true, clientX: x, clientY: y, bubbles: true, cancelable: true }));
+  fire('pointerdown', 330, 480);
+  for (let i = 1; i <= 8; i++) window.dispatchEvent(new PointerEvent('pointermove', { pointerId: 31, pointerType: 'touch', isPrimary: true, clientX: 330, clientY: 480 - i * 15, bubbles: true }));
+  window.dispatchEvent(new PointerEvent('pointerup', { pointerId: 31, pointerType: 'touch', isPrimary: true, clientX: 330, clientY: 360, bubbles: true }));
+});
+await mpage.waitForTimeout(1200);
+const mAfter = await mpage.evaluate(() => ({ pitch: window.__fairy.camPitch, y: window.__fairy.camera.position.y, drag: !!window.__fairy.camDrag }));
 check('P2-9', '手机竖屏（390×844）：小地图在左上角正常显示，不与单词卡、收集胶囊重叠', mob.mm.w >= 90 && mob.mm.l < 30 && mob.mm.t < 40 && mob.cw > 0 && !mob.interWC && !mob.interPill && merr.length === 0, JSON.stringify({ mm: [Math.round(mob.mm.l), Math.round(mob.mm.t), Math.round(mob.mm.w)], card: [Math.round(mob.wc.t), Math.round(mob.wc.b)], interWC: mob.interWC, interPill: mob.interPill, errs: merr }));
+check('P2-9', '手机竖屏触摸：右侧上下滑动可抬高镜头（俯仰生效且松手保持）', mAfter.pitch > mBefore.pitch + 0.4 && mAfter.y > mBefore.y + 1.5 && !mAfter.drag, JSON.stringify({ before: +mBefore.pitch.toFixed(2), after: +mAfter.pitch.toFixed(2), yBefore: +mBefore.y.toFixed(1), yAfter: +mAfter.y.toFixed(1), base: +mob.base.toFixed(2), radius: +mob.radius.toFixed(1) }));
 await mctx.close();
 
 // ============================================================ 汇总

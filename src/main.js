@@ -32,11 +32,20 @@ const camPos = new THREE.Vector3(0, 12, 26);
 const camLook = new THREE.Vector3(0, 2, 0);
 const camOffset = new THREE.Vector3(0, 9.2, 12.6);
 let camFov = 48;
-// 视角控制：camYaw 为绕人物的水平偏航角（0 = 默认人物前方视角），右侧滑动改变目标角，松手自动回 0
-const CAM_ROT_PER_PX = 0.0085; // 每像素拖动对应的弧度（横向约 740px 可转一整圈）
+// 视角控制：camYaw 为绕人物的水平偏航角（0 = 默认人物前方视角），camPitch 为俯仰角（越大越俯视）。
+// 屏幕右侧滑动同时控制左右与上下视角（360° 水平 + 俯仰自由查看），松手后保持当前视角不变。
+const CAM_ROT_PER_PX = 0.0085;   // 横向：每像素拖动对应的弧度（约 740px 转一整圈 360°）
+const CAM_PITCH_PER_PX = 0.0048; // 纵向：每像素拖动对应的俯仰弧度（约 250px 从最低到最高）
+const CAM_PITCH_MIN = 0.26;      // 最低俯仰约 15°（接近平视）
+const CAM_PITCH_MAX = 1.40;      // 最高俯仰约 80°（接近俯视）
 let camYaw = 0;
 let camYawTarget = 0;
-let camDrag = null; // { id, lastX, startX, startY, moved }
+let camPitch = 0;        // 当前俯仰角（弧度）
+let camPitchTarget = 0;  // 目标俯仰角
+let camPitchBase = 0;    // 默认越肩视角的俯仰角（横竖屏不同）
+let camPitchTouched = false; // 用户是否手动调过俯仰（切换横竖屏时决定是否沿用默认值）
+let camRadius = 0;       // 相机到人物的轨道半径（横竖屏不同）
+let camDrag = null;      // { id, lastX, lastY, startX, startY, moved }
 let camHintShown = false;
 let minimap = null;
 
@@ -662,9 +671,12 @@ function enterWorld(resetPos) {
     camPos.copy(camera.position);
     camLook.set(SPAWN.x, 1.4, SPAWN.z - 2);
   }
-  // 每次进入世界都回到默认视角（人物前方）
+  // 每次进入世界都回到默认视角（人物前方、默认俯仰）
   camYaw = 0;
   camYawTarget = 0;
+  camPitch = camPitchBase;
+  camPitchTarget = camPitchBase;
+  camPitchTouched = false;
   camDrag = null;
   ui.setStars(learned.size);
   if (quest) quest.stop(true);
@@ -708,7 +720,7 @@ function bindGlobalEvents() {
     }
   });
   window.addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
-  window.addEventListener('blur', () => { keys.clear(); joy.x = 0; joy.y = 0; camDrag = null; camYawTarget = 0; });
+  window.addEventListener('blur', () => { keys.clear(); joy.x = 0; joy.y = 0; camDrag = null; });
   document.addEventListener('visibilitychange', () => { if (document.hidden) persist(); });
 
   const canvas = document.getElementById('scene');
@@ -719,8 +731,8 @@ function bindGlobalEvents() {
     // 屏幕右侧：按住滑动旋转视角（位移很小仍按点击处理；与左下摇杆、物品点击互不干扰）
     const w = window.innerWidth;
     if (camDrag === null && !isSheetOpen() && e.clientX > w * 0.56) {
-      camDrag = { id: e.pointerId, lastX: e.clientX, startX: e.clientX, startY: e.clientY, moved: false };
-      camYawTarget = camYaw; // 从上一次未回正的角度继续转
+      // 从当前目标视角继续累加（不重置目标，快速连续拖动也不会丢失上一次的余量）
+      camDrag = { id: e.pointerId, lastX: e.clientX, lastY: e.clientY, startX: e.clientX, startY: e.clientY, moved: false };
     }
   });
   canvas.addEventListener('pointerup', (e) => {
@@ -740,27 +752,36 @@ function bindGlobalEvents() {
   canvas.addEventListener('pointercancel', (e) => { activePointers.delete(e.pointerId); });
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
-  // 视角拖动：移动超过 9px 才算旋转（否则仍是一次点击）
+  // 视角拖动：移动超过 9px 才算旋转（否则仍是一次点击）；横向 = 左右 360°，纵向 = 上下俯仰
   window.addEventListener('pointermove', (e) => {
     if (!camDrag || e.pointerId !== camDrag.id) return;
     const dx = e.clientX - camDrag.lastX;
+    const dy = e.clientY - camDrag.lastY;
     camDrag.lastX = e.clientX;
+    camDrag.lastY = e.clientY;
     if (!camDrag.moved) {
       if (Math.hypot(e.clientX - camDrag.startX, e.clientY - camDrag.startY) <= 9) return;
       camDrag.moved = true;
       activePointers.delete(e.pointerId); // 旋转手势不再触发点击 / 点地行走
       if (!camHintShown) { camHintShown = true; ui.hideCamHint(); }
     }
-    camYawTarget -= dx * CAM_ROT_PER_PX;
-    // 归一到 [-π, π]，可连续 360° 旋转
-    if (camYawTarget > Math.PI) camYawTarget -= Math.PI * 2;
-    else if (camYawTarget < -Math.PI) camYawTarget += Math.PI * 2;
+    if (dx) {
+      camYawTarget -= dx * CAM_ROT_PER_PX;
+      // 归一到 [-π, π]，可连续 360° 旋转
+      if (camYawTarget > Math.PI) camYawTarget -= Math.PI * 2;
+      else if (camYawTarget < -Math.PI) camYawTarget += Math.PI * 2;
+    }
+    if (dy) {
+      // 向上滑 → 镜头抬高、更俯视；向下滑 → 镜头放低、更平视
+      camPitchTarget = clamp(camPitchTarget - dy * CAM_PITCH_PER_PX, CAM_PITCH_MIN, CAM_PITCH_MAX);
+      camPitchTouched = true;
+    }
   });
   const endCamDrag = (e) => {
     if (!camDrag) return;
     if (e && e.pointerId !== undefined && e.pointerId !== camDrag.id) return;
+    // 松开手指：保持拖动到的视角（目标角保留，阻尼继续收敛到该视角，不再自动回正）
     camDrag = null;
-    camYawTarget = 0; // 松开手指：自动平滑回到人物前方视角
   };
   window.addEventListener('pointerup', endCamDrag);
   window.addEventListener('pointercancel', endCamDrag);
@@ -791,6 +812,16 @@ function onResize() {
   camera.aspect = w / h;
   const portrait = h > w;
   camOffset.set(0, portrait ? 11.2 : 8.8, portrait ? 15.4 : 12.8);
+  camPitchBase = Math.atan2(camOffset.y, camOffset.z);
+  camRadius = Math.hypot(camOffset.y, camOffset.z);
+  // 没有手动调过俯仰时跟随屏幕方向使用默认俯仰；调过则保留并夹到合法范围
+  if (!camPitchTouched) {
+    camPitch = camPitchBase;
+    camPitchTarget = camPitchBase;
+  } else {
+    camPitch = clamp(camPitch, CAM_PITCH_MIN, CAM_PITCH_MAX);
+    camPitchTarget = clamp(camPitchTarget, CAM_PITCH_MIN, CAM_PITCH_MAX);
+  }
   camFov = portrait ? 52 : 48;
   camera.fov = camFov;
   camera.updateProjectionMatrix();
@@ -1395,19 +1426,21 @@ function updateWorld(dt, t) {
     speed: speedNow,
   });
 
-  // 视角偏航：拖动时紧跟手势，松手后自动平滑回正到人物前方视角
-  camYaw = dampAngle(camYaw, camYawTarget, camDrag ? 24 : 5.2, dt);
-  // 归一到 [-π, π]（与 2π 等价，保证状态干净、回正判定准确）
+  // 视角偏航 / 俯仰：拖动时紧跟手势，松手后保持当前视角（不再自动回正）
+  camYaw = dampAngle(camYaw, camYawTarget, camDrag ? 24 : 14, dt);
   if (camYaw > Math.PI) camYaw -= Math.PI * 2;
   else if (camYaw < -Math.PI) camYaw += Math.PI * 2;
-  if (camYawTarget === 0 && Math.abs(camYaw) < 0.002) camYaw = 0;
+  if (Math.abs(camYaw - camYawTarget) < 0.0008) camYaw = camYawTarget;
+  camPitch = damp(camPitch, camPitchTarget, camDrag ? 24 : 14, dt);
+  if (Math.abs(camPitch - camPitchTarget) < 0.0008) camPitch = camPitchTarget;
 
-  // 相机跟随：绕人物做水平旋转（camYaw = 0 时与原来的越肩视角完全一致）
-  const orbitZ = camOffset.z;
+  // 相机跟随：绕人物做球面轨道（水平 360° 偏航 + 上下俯仰；默认视角与原越肩视角完全一致）
+  const orbitH = Math.cos(camPitch) * camRadius;
+  const orbitY = Math.sin(camPitch) * camRadius;
   const desired = tmpV.set(
-    pos.x * 0.88 + Math.sin(camYaw) * orbitZ,
-    camOffset.y,
-    pos.z * 0.88 + Math.cos(camYaw) * orbitZ
+    pos.x * 0.88 + Math.sin(camYaw) * orbitH,
+    orbitY,
+    pos.z * 0.88 + Math.cos(camYaw) * orbitH
   );
   const k = 1 - Math.exp(-(camDrag ? 10 : 4.2) * dt);
   camPos.lerp(desired, k);
@@ -1654,16 +1687,27 @@ function boot() {
     get tutorial() { return tutorial; },
     get camYaw() { return camYaw; },
     get camYawTarget() { return camYawTarget; },
+    get camPitch() { return camPitch; },
+    get camPitchTarget() { return camPitchTarget; },
+    get camPitchBase() { return camPitchBase; },
+    get camRadius() { return camRadius; },
+    get camPitchLimits() { return { min: CAM_PITCH_MIN, max: CAM_PITCH_MAX }; },
     get camDrag() { return camDrag; },
     get minimap() { return minimap; },
-    /** 测试用：直接设置镜头偏航（hold=true 时保持不回正） */
-    setCamYaw(v, hold = false) {
-      let a = v;
+    /** 测试用：直接设置镜头视角（水平偏航 + 可选俯仰） */
+    setCamView(yaw, pitch) {
+      let a = yaw;
       while (a > Math.PI) a -= Math.PI * 2;
       while (a < -Math.PI) a += Math.PI * 2;
       camYaw = a;
-      camYawTarget = hold ? a : 0;
+      camYawTarget = a;
+      if (typeof pitch === 'number') {
+        camPitch = clamp(pitch, CAM_PITCH_MIN, CAM_PITCH_MAX);
+        camPitchTarget = camPitch;
+        camPitchTouched = true;
+      }
     },
+    setCamYaw(v) { this.setCamView(v); },
     get progress() { return progress; },
     get installPrompt() { return installPrompt; },
     get stats() { return stats; },
