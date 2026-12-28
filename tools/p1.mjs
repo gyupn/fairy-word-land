@@ -131,7 +131,16 @@ const r2 = await page.evaluate(() => ({ rate: window.__fairy.wordRate, label: do
 check('P1-5', '语速切回慢速：播放慢速音频', r2.rate === 'slow' && r2.label === '慢速' && r2.last && r2.last.path === 'words/apple.mp3', JSON.stringify({ label: r2.label, path: r2.last && r2.last.path }));
 
 // ============================================================ P1-4 朗读状态反馈
-await wait(4200); // 等上一次朗读结束、单词卡收起
+// 等上一次朗读结束、单词卡收起（无头环境音频播放较慢，轮询最多 10 秒）
+for (let i = 0; i < 40; i++) {
+  await wait(250);
+  const done = await page.evaluate(() => {
+    const l = window.__spkLog || [];
+    return !window.__fairy.audio.speaking && l.includes(true) && l[l.length - 1] === false;
+  });
+  if (done) break;
+}
+await wait(250);
 const spk = await page.evaluate(() => ({ log: window.__spkLog.slice(), speaking: window.__fairy.audio.speaking, body: document.body.classList.contains('speaking') }));
 check('P1-4', '朗读期间进入“朗读中”状态并在结束后复位', spk.log.includes(true) && spk.log[spk.log.length - 1] === false && spk.speaking === false && spk.body === false, JSON.stringify({ log: spk.log.slice(-4), speaking: spk.speaking }));
 const spkUi = await page.evaluate(() => {
@@ -164,12 +173,17 @@ for (let i = 0; i < 25; i++) {
 await shot('72-p1-recording');
 check('P1-6', '点击跟读开始录音并显示录音条', rec1.active && rec1.bar && /录音中/.test(rec1.text) && rec1.stopShown, JSON.stringify(rec1));
 await page.click('#recStop');
-await wait(1600);
-const rec2 = await page.evaluate(() => ({
-  url: window.__fairy.lastRecordingUrl,
-  recorder: window.__fairy.recorder,
-  toast: document.getElementById('toast').textContent,
-}));
+// 停止录音 → 生成回放地址（无头环境 MediaRecorder 收尾较慢，轮询最多 8 秒）
+let rec2 = { url: '', recorder: null, toast: '' };
+for (let i = 0; i < 32; i++) {
+  await wait(250);
+  rec2 = await page.evaluate(() => ({
+    url: window.__fairy.lastRecordingUrl,
+    recorder: window.__fairy.recorder,
+    toast: document.getElementById('toast').textContent,
+  }));
+  if (rec2.url && rec2.recorder === null) break;
+}
 check('P1-6', '停止后生成录音并自动回放', !!rec2.url && rec2.url.startsWith('blob:') && rec2.recorder === null, JSON.stringify({ url: (rec2.url || '').slice(0, 22), toast: rec2.toast }));
 await wait(600);
 
