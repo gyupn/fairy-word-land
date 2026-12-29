@@ -126,12 +126,25 @@ const snap = () => page.evaluate(() => {
   for (let i = 0; i < u.length; i += 7) h = (h * 31 + u.charCodeAt(i)) >>> 0;
   return { hash: h, last: { ...window.__fairy.minimap.last }, pos: { x: window.__fairy.avatar.position.x, z: window.__fairy.avatar.position.z } };
 });
+const waitMinimapAt = async (x, z) => {
+  for (let i = 0; i < 30; i++) {
+    await wait(150);
+    const ok = await page.evaluate(([tx, tz]) => {
+      const l = window.__fairy.minimap.last;
+      return Math.abs(l.x - tx) < 0.05 && Math.abs(l.z - tz) < 0.05;
+    }, [x, z]);
+    if (ok) return true;
+  }
+  return false;
+};
 const s0 = await snap();
 await page.evaluate(() => { const a = window.__fairy.avatar; a.setPosition(-15, 4.6); });
-await wait(700);
+await waitMinimapAt(-15, 4.6);
+await wait(200);
 const s1 = await snap();
 await page.evaluate(() => { const a = window.__fairy.avatar; a.setPosition(24, 24); });
-await wait(700);
+await waitMinimapAt(24, 24);
+await wait(200);
 const s2 = await snap();
 const near = (a, b) => Math.abs(a - b) < 0.05;
 check('P2-2', '人物移动后小地图标记实时跟随（中心始终为当前位置）', near(s1.last.x, -15) && near(s1.last.z, 4.6) && near(s2.last.x, 24) && near(s2.last.z, 24) && s0.hash !== s1.hash && s1.hash !== s2.hash, JSON.stringify({ s0: [s0.last.x, s0.last.z], s1: [s1.last.x, s1.last.z], s2: [s2.last.x, s2.last.z] }));
@@ -388,11 +401,148 @@ await mpage.evaluate(() => {
   for (let i = 1; i <= 8; i++) window.dispatchEvent(new PointerEvent('pointermove', { pointerId: 31, pointerType: 'touch', isPrimary: true, clientX: 330, clientY: 480 - i * 15, bubbles: true }));
   window.dispatchEvent(new PointerEvent('pointerup', { pointerId: 31, pointerType: 'touch', isPrimary: true, clientX: 330, clientY: 360, bubbles: true }));
 });
-await mpage.waitForTimeout(1200);
+for (let i = 0; i < 40; i++) {
+  await mpage.waitForTimeout(200);
+  const ok = await mpage.evaluate(() => Math.abs(window.__fairy.camPitch - window.__fairy.camPitchTarget) < 0.02 && !window.__fairy.camDrag);
+  if (ok) break;
+}
+await mpage.waitForTimeout(300);
 const mAfter = await mpage.evaluate(() => ({ pitch: window.__fairy.camPitch, y: window.__fairy.camera.position.y, drag: !!window.__fairy.camDrag }));
 check('P2-9', '手机竖屏（390×844）：小地图在左上角正常显示，不与单词卡、收集胶囊重叠', mob.mm.w >= 90 && mob.mm.l < 30 && mob.mm.t < 40 && mob.cw > 0 && !mob.interWC && !mob.interPill && merr.length === 0, JSON.stringify({ mm: [Math.round(mob.mm.l), Math.round(mob.mm.t), Math.round(mob.mm.w)], card: [Math.round(mob.wc.t), Math.round(mob.wc.b)], interWC: mob.interWC, interPill: mob.interPill, errs: merr }));
 check('P2-9', '手机竖屏触摸：右侧上下滑动可抬高镜头（俯仰生效且松手保持）', mAfter.pitch > mBefore.pitch + 0.4 && mAfter.y > mBefore.y + 1.5 && !mAfter.drag, JSON.stringify({ before: +mBefore.pitch.toFixed(2), after: +mAfter.pitch.toFixed(2), yBefore: +mBefore.y.toFixed(1), yAfter: +mAfter.y.toFixed(1), base: +mob.base.toFixed(2), radius: +mob.radius.toFixed(1) }));
+
+// ============================================================ P2-13 动态分辨率：窗口尺寸变化（地址栏收放/横竖屏）后保留已适配档位
+const dprBefore = await mpage.evaluate(() => {
+  const F = window.__fairy;
+  const p = F.perf;
+  F.setDprIndex(p.steps.length - 1);
+  return { steps: p.steps, dpr: F.perf.dpr };
+});
+await mpage.setViewportSize({ width: 391, height: 844 });
+await mpage.waitForTimeout(700);
+const dprAfter = await mpage.evaluate(() => window.__fairy.perf);
+check('P2-13', '动态分辨率在窗口 resize 后保持当前档位（不被重置回最高分辨率）', dprBefore.steps.length >= 3 && dprBefore.dpr < dprBefore.steps[0] && dprAfter.dpr === dprBefore.dpr, JSON.stringify({ steps: dprBefore.steps, before: dprBefore.dpr, after: dprAfter.dpr }));
 await mctx.close();
+
+// ============================================================ P2-10 视角回正按钮（U1）
+await page.evaluate(() => { window.__fairy.ui.hideWord(); const F = window.__fairy; F.setCamView(1.3, 1.1); });
+await settleCam();
+await settleOrbit();
+await wait(400);
+const dev = await page.evaluate(() => ({
+  yaw: window.__fairy.camYaw, pitch: window.__fairy.camPitch,
+  btnOn: document.getElementById('btnCamReset').classList.contains('on'),
+  btnRect: (() => { const r = document.getElementById('btnCamReset').getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)]; })(),
+}));
+await page.click('#btnCamReset');
+await settleCam();
+await settleOrbit();
+await wait(300);
+const back = await page.evaluate(() => ({
+  yaw: window.__fairy.camYaw, yawT: window.__fairy.camYawTarget,
+  pitch: window.__fairy.camPitch, pitchT: window.__fairy.camPitchTarget, base: window.__fairy.camPitchBase,
+  btnOn: document.getElementById('btnCamReset').classList.contains('on'),
+}));
+check('P2-10', '视角偏离默认时回正按钮高亮；点击后水平与俯仰平滑回到默认人物前方视角', dev.btnOn && back.btnOn === false && Math.abs(back.yaw) < 0.02 && Math.abs(back.yawT) < 0.001 && Math.abs(back.pitch - back.base) < 0.02 && Math.abs(back.pitchT - back.base) < 0.001, JSON.stringify({ devYaw: +dev.yaw.toFixed(2), devPitch: +dev.pitch.toFixed(2), backYaw: +back.yaw.toFixed(3), backPitch: +back.pitch.toFixed(3), base: +back.base.toFixed(3), btn: dev.btnRect }));
+
+// ============================================================ P2-11 双击小地图回正
+await page.evaluate(() => { window.__fairy.setCamView(-2.0, 0.6); });
+await settleCam();
+await wait(300);
+await page.evaluate(() => {
+  const mm = document.getElementById('minimap');
+  mm.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
+  mm.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
+});
+await settleCam();
+await settleOrbit();
+await wait(300);
+const dbl = await page.evaluate(() => ({ yaw: window.__fairy.camYaw, pitch: window.__fairy.camPitch, base: window.__fairy.camPitchBase }));
+check('P2-11', '双击小地图同样可把视角回正到默认', Math.abs(dbl.yaw) < 0.02 && Math.abs(dbl.pitch - dbl.base) < 0.02, JSON.stringify({ yaw: +dbl.yaw.toFixed(3), pitch: +dbl.pitch.toFixed(3), base: +dbl.base.toFixed(3) }));
+
+// ============================================================ P2-12 听音找物中单词卡自动收起后，任务条恢复显示（B2）
+await page.evaluate(() => window.__fairy.quest.start());
+await wait(800);
+await page.evaluate(() => window.__fairy.ui.showWord({ word: 'apple', zh: '苹果', emoji: '🍎', cat: 'fruit' }));
+await wait(300);
+const qbDuring = await page.evaluate(() => ({ temp: document.getElementById('questBar').classList.contains('temp-hide'), card: document.getElementById('wordCard').classList.contains('show') }));
+let qbAfter = null;
+for (let i = 0; i < 45; i++) {
+  await wait(300);
+  qbAfter = await page.evaluate(() => {
+    const el = document.getElementById('questBar');
+    const cs = getComputedStyle(el);
+    return { card: document.getElementById('wordCard').classList.contains('show'), temp: el.classList.contains('temp-hide'), op: cs.opacity, pe: cs.pointerEvents };
+  });
+  if (!qbAfter.card) break;
+}
+// 等任务条淡入过渡完成（无头环境帧率很低，过渡按帧推进，用轮询代替固定等待）
+for (let i = 0; i < 30; i++) {
+  await wait(250);
+  qbAfter = await page.evaluate(() => {
+    const el = document.getElementById('questBar');
+    const cs = getComputedStyle(el);
+    return { card: document.getElementById('wordCard').classList.contains('show'), temp: el.classList.contains('temp-hide'), op: cs.opacity, pe: cs.pointerEvents };
+  });
+  if (!qbAfter.temp && Number(qbAfter.op) > 0.9) break;
+}
+check('P2-12', '听音找物中弹出单词卡：卡片自动收起后任务条恢复显示与可点（不再永久透明）', qbDuring.temp && qbDuring.card && !qbAfter.card && !qbAfter.temp && qbAfter.op !== '0' && qbAfter.pe !== 'none', JSON.stringify({ during: qbDuring, after: qbAfter }));
+await page.evaluate(() => window.__fairy.quest.stop(true));
+await wait(400);
+
+// ============================================================ P2-13 字母拼读：逐个等播完再读下一个（B1）
+const spellSeq = await page.evaluate(async () => {
+  const a = window.__fairy.audio;
+  const seq = [];
+  const orig = a._playLetter.bind(a);
+  a._playLetter = (path) => { seq.push(path.split('/').pop()); return new Promise((r) => setTimeout(() => r(true), 45)); };
+  a.speakSpelling('bee', { rate: 'slow' });
+  const t0 = performance.now();
+  await new Promise((res) => {
+    const iv = setInterval(() => {
+      if (a.lastPlayed && a.lastPlayed.key && a.lastPlayed.key.type === 'word' && a.lastPlayed.key.word === 'bee') { clearInterval(iv); res(); }
+      if (performance.now() - t0 > 4000) { clearInterval(iv); res(); }
+    }, 30);
+  });
+  a._playLetter = orig;
+  return { seq, last: a.lastPlayed, lock: a._spellLock };
+});
+check('P2-13', '字母拼读：每个字母播完才读下一个，字母读完后读整词（不再固定 360ms 截断）', spellSeq.seq.join(',') === 'b.mp3,e.mp3,e.mp3' && spellSeq.last && spellSeq.last.key && spellSeq.last.key.type === 'word' && spellSeq.last.key.word === 'bee' && spellSeq.lock === false, JSON.stringify({ seq: spellSeq.seq, last: spellSeq.last && spellSeq.last.key, lock: spellSeq.lock }));
+
+// ============================================================ P2-14 右侧点物品手抖不误转视角（B5）
+await page.evaluate(() => { window.__fairy.ui.hideWord(); const F = window.__fairy; F.setCamView(0, F.camPitchBase); });
+await settleCam();
+let tapRes2 = null;
+for (const w of ['shop', 'slide', 'fountain', 'house', 'tent', 'sandcastle', 'apple']) {
+  await page.evaluate((word) => {
+    const F = window.__fairy;
+    const it = F.world.items.find((i) => i.data.word === word);
+    if (!it) return;
+    const a = F.avatar;
+    a.setPosition(it.baseX - 3.0, it.baseZ + 4.4);
+    a.heading = Math.PI; a.targetHeading = Math.PI;
+    F.setCamView(0, F.camPitchBase);
+  }, w);
+  await wait(700);
+  await settleOrbit();
+  await wait(300);
+  tapRes2 = await findRightItem();
+  if (tapRes2) break;
+}
+if (tapRes2) {
+  const hitInfo = await page.evaluate(([x, y]) => ({ hit: window.__fairy.hitTestAt(x, y) }), [tapRes2.x, tapRes2.y]);
+  const t0 = Date.now();
+  await page.mouse.move(tapRes2.x, tapRes2.y);
+  await page.mouse.down();
+  await page.mouse.move(tapRes2.x + 8, tapRes2.y - 5);
+  await page.mouse.up();
+  const dur = Date.now() - t0;
+  await wait(500);
+  const jit = await page.evaluate((w) => ({ after: window.__fairy.stats.wordTaps[w] || 0, card: document.getElementById('wordCard').classList.contains('show'), yaw: window.__fairy.camYaw, pitch: window.__fairy.camPitch }), tapRes2.word);
+  check('P2-14', '右侧点物品时手指轻微抖动（约 9px）仍算点击：正常发音、不转视角', jit.after > tapRes2.before && jit.card && Math.abs(jit.yaw - tapRes2.yaw) < 0.01 && Math.abs(jit.pitch - tapRes2.pitch) < 0.01, JSON.stringify({ word: tapRes2.word, before: tapRes2.before, after: jit.after, yaw: +jit.yaw.toFixed(3), pitch: +jit.pitch.toFixed(3), dur, hit: hitInfo.hit }));
+} else {
+  check('P2-14', '右侧点物品时手指轻微抖动（约 9px）仍算点击：正常发音、不转视角', false, '右侧区域没有可点击物品');
+}
 
 // ============================================================ 汇总
 console.log('\n==== 汇总 ====');

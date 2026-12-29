@@ -165,13 +165,13 @@ export class UI {
     card.addEventListener('pointerleave', () => {
       if (card.classList.contains('show')) {
         clearTimeout(this._wcTimer);
-        this._wcTimer = setTimeout(() => card.classList.remove('show'), 2500);
+        this._wcTimer = setTimeout(() => this.hideWord(), 2500);
       }
     });
     card.addEventListener('pointerdown', () => {
       if (!card.classList.contains('show')) return;
       clearTimeout(this._wcTimer);
-      this._wcTimer = setTimeout(() => card.classList.remove('show'), 5000);
+      this._wcTimer = setTimeout(() => this.hideWord(), 5000);
     }, true);
     const dlg = $('dialogue');
     dlg.addEventListener('pointerenter', () => {
@@ -369,7 +369,8 @@ export class UI {
     card.classList.add('show');
     this._ringSpeaker();
     clearTimeout(this._wcTimer);
-    this._wcTimer = setTimeout(() => card.classList.remove('show'), 6000);
+    // 自动收起走 hideWord()：同步移除任务条的 temp-hide，避免任务条一直透明（B2）
+    this._wcTimer = setTimeout(() => this.hideWord(), 6000);
     this._lastWord = entry;
   }
 

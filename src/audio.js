@@ -192,6 +192,9 @@ class AudioEngine {
 
   /** 播放内置音频，成功返回 true；失败/超时返回 false 以便回退 */
   _playPack(path) {
+    // 每次播放分配自增序号：快速连点时，上一次播放的 play() Promise 会因切源而拒绝，
+    // 它只应安静地结束自己，绝不能去暂停/静音已经被新播放接管的声音（B3）
+    const seq = (this._playSeq = (this._playSeq || 0) + 1);
     return new Promise((resolve) => {
       let settled = false;
       let timer = null;
@@ -199,11 +202,11 @@ class AudioEngine {
         if (settled) return;
         settled = true;
         if (timer) clearTimeout(timer);
-        if (!ok && this._el) {
+        if (seq === this._playSeq && !ok && this._el) {
           try { this._el.pause(); } catch (e) { /* ignore */ }
           this._setSpeaking(false);
         }
-        resolve(ok);
+        resolve(seq === this._playSeq ? ok : false);
       };
       try {
         if (!this._el) {
@@ -212,7 +215,7 @@ class AudioEngine {
         }
         const el = this._el;
         el.onerror = () => finish(false);
-        el.onended = () => { if (this._el === el) this._setSpeaking(false); };
+        el.onended = () => { if (this._el === el && seq === this._playSeq) this._setSpeaking(false); };
         if (el.src && !el.paused) {
           try { el.pause(); } catch (e) { /* ignore */ }
         }
@@ -221,11 +224,65 @@ class AudioEngine {
         timer = setTimeout(() => finish(false), 4500);
         const p = el.play();
         if (p && typeof p.then === 'function') {
-          p.then(() => { if (this._el === el) this._setSpeaking(true); finish(true); }).catch(() => finish(false));
+          p.then(() => {
+            if (seq !== this._playSeq) { finish(true); return; }
+            if (this._el === el) this._setSpeaking(true);
+            finish(true);
+          }).catch(() => finish(false));
         } else {
-          this._setSpeaking(true);
+          if (seq === this._playSeq) this._setSpeaking(true);
           finish(true);
         }
+      } catch (e) {
+        finish(false);
+      }
+    });
+  }
+
+  /** 停止拼读用的字母音频元素（不影响主朗读元素） */
+  _stopSpellEl() {
+    const el = this._spellEl;
+    this._spellEl = null;
+    if (el) {
+      try {
+        el.onended = null;
+        el.onerror = null;
+        el.pause();
+      } catch (e) { /* ignore */ }
+    }
+  }
+
+  /** 播放单个字母音频：独立 Audio 元素，完整播完才返回 true（不截断、不打断主朗读） */
+  _playLetter(path) {
+    return new Promise((resolve) => {
+      let settled = false;
+      let el = null;
+      let timer = null;
+      const finish = (ok) => {
+        if (settled) return;
+        settled = true;
+        if (timer) clearTimeout(timer);
+        if (this._spellEl === el) this._spellEl = null;
+        if (el) {
+          try {
+            el.onended = null;
+            el.onerror = null;
+            el.pause();
+          } catch (e) { /* ignore */ }
+        }
+        resolve(ok);
+      };
+      try {
+        this._stopSpellEl();
+        el = new Audio();
+        el.preload = 'auto';
+        this._spellEl = el;
+        el.onended = () => finish(true);
+        el.onerror = () => finish(false);
+        el.src = this.audioBase + path;
+        timer = setTimeout(() => finish(false), 3200);
+        const p = el.play();
+        if (p && typeof p.then === 'function') p.catch(() => finish(false));
       } catch (e) {
         finish(false);
       }
@@ -240,6 +297,7 @@ class AudioEngine {
   speak(text, opts = {}) {
     if (!this.voiceOn) return false;
     this._spellLock = false;
+    this._stopSpellEl();
     this._speakToken = (this._speakToken || 0) + 1;
     const token = this._speakToken;
     const path = this._resolvePack(opts.key);
@@ -263,6 +321,7 @@ class AudioEngine {
    */
   speakSpelling(word, opts = {}) {
     if (!this.voiceOn) return false;
+    this._stopSpellEl();
     this._speakToken = (this._speakToken || 0) + 1;
     const token = this._speakToken;
     const letters = (word.toLowerCase().match(/[a-z]/g) || []);
@@ -272,26 +331,33 @@ class AudioEngine {
     this._spellLock = true;
     this._setSpeaking(true);
     let i = 0;
-    const step = () => {
+    const next = () => {
       if (token !== this._speakToken) return;
-      if (i < letters.length) {
-        const ch = letters[i++];
-        const path = this.pack.letters && this.pack.letters[ch];
-        if (path && this.usePack) {
-          this._playPack(path);
-          setTimeout(step, 360);
-        } else {
-          // 没有字母音频：回退系统语音读字母
-          this._ttsFallback(ch.toUpperCase(), { rate: 0.7, pitch: 1.2 });
-          setTimeout(step, 460);
-        }
-      } else {
-        // 读完字母后读整个单词
+      if (i >= letters.length) {
+        // 字母全部读完：读整个单词
         this._spellLock = false;
         this.speak(word, { key: { type: 'word', word, rate: opts.rate }, rate: 0.7, pitch: 1.18 });
+        return;
+      }
+      const ch = letters[i++];
+      const path = this.pack.letters && this.pack.letters[ch];
+      if (path && this.usePack) {
+        // 等这个字母完整播完再读下一个（字母音频约 1.4–1.8 秒，不能用固定短间隔截断）
+        this._playLetter(path).then((ok) => {
+          if (token !== this._speakToken) return;
+          if (ok) next();
+          else {
+            this._ttsFallback(ch.toUpperCase(), { rate: 0.7, pitch: 1.2 });
+            setTimeout(() => { if (token === this._speakToken) next(); }, 520);
+          }
+        });
+      } else {
+        // 没有字母音频：回退系统语音读字母
+        this._ttsFallback(ch.toUpperCase(), { rate: 0.7, pitch: 1.2 });
+        setTimeout(() => { if (token === this._speakToken) next(); }, 520);
       }
     };
-    step();
+    next();
     return true;
   }
 
@@ -347,6 +413,7 @@ class AudioEngine {
     this._speakToken = (this._speakToken || 0) + 1;
     this._spellLock = false;
     this._setSpeaking(false);
+    this._stopSpellEl();
     if (this._el) {
       try { this._el.pause(); } catch (e) { /* ignore */ }
     }

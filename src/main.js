@@ -45,8 +45,9 @@ let camPitchTarget = 0;  // 目标俯仰角
 let camPitchBase = 0;    // 默认越肩视角的俯仰角（横竖屏不同）
 let camPitchTouched = false; // 用户是否手动调过俯仰（切换横竖屏时决定是否沿用默认值）
 let camRadius = 0;       // 相机到人物的轨道半径（横竖屏不同）
-let camDrag = null;      // { id, lastX, lastY, startX, startY, moved }
+let camDrag = null;      // { id, lastX, lastY, startX, startY, moved, threshold }
 let camHintShown = false;
+let camResetOn = false;  // “视角回正”按钮当前是否处于高亮（视角偏离默认）状态
 let minimap = null;
 
 // 人物双击对话
@@ -522,6 +523,10 @@ const handlers = {
     speakWordAudio(w.word, w.tts);
     ui.showWord(w);
   },
+  resetCam() {
+    resetCamView();
+    audio.playPop();
+  },
   resetPos() {
     avatar.setPosition(SPAWN.x, SPAWN.z);
     avatar.heading = Math.PI;
@@ -678,6 +683,9 @@ function enterWorld(resetPos) {
   camPitchTarget = camPitchBase;
   camPitchTouched = false;
   camDrag = null;
+  camResetOn = false;
+  const resetBtn = document.getElementById('btnCamReset');
+  if (resetBtn) resetBtn.classList.remove('on');
   ui.setStars(learned.size);
   if (quest) quest.stop(true);
   const started = tutorial ? tutorial.startIfNeeded(tutorialDone, learned.size) : false;
@@ -727,12 +735,16 @@ function bindGlobalEvents() {
   // 画布按 pointerId 跟踪多个指针：支持一手摇杆 + 一手点物品，或两指同时点击
   canvas.addEventListener('pointerdown', (e) => {
     if (state !== 'world') return;
-    activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY, t: e.timeStamp || performance.now() });
-    // 屏幕右侧：按住滑动旋转视角（位移很小仍按点击处理；与左下摇杆、物品点击互不干扰）
     const w = window.innerWidth;
-    if (camDrag === null && !isSheetOpen() && e.clientX > w * 0.56) {
+    // 屏幕右侧：按住滑动旋转视角。按在物品上时给更大的容差（20px），孩子手抖也不会把
+    // 一次点物品误判成转视角；空白区域 10px 即可开始旋转（B5）
+    const rightSide = camDrag === null && !isSheetOpen() && e.clientX > w * 0.56;
+    const onItem = rightSide ? hitTestAt(e.clientX, e.clientY) : false;
+    const tol = rightSide ? (onItem ? 20 : 10) : 14;
+    activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY, t: e.timeStamp || performance.now(), tol });
+    if (rightSide) {
       // 从当前目标视角继续累加（不重置目标，快速连续拖动也不会丢失上一次的余量）
-      camDrag = { id: e.pointerId, lastX: e.clientX, lastY: e.clientY, startX: e.clientX, startY: e.clientY, moved: false };
+      camDrag = { id: e.pointerId, lastX: e.clientX, lastY: e.clientY, startX: e.clientX, startY: e.clientY, moved: false, threshold: tol };
     }
   });
   canvas.addEventListener('pointerup', (e) => {
@@ -745,7 +757,8 @@ function bindGlobalEvents() {
     const ts = e.timeStamp || performance.now();
     const dt = ts - down.t;
     if (state !== 'world') return;
-    if (Math.hypot(dx, dy) < 14 && dt < 550) {
+    // 点击容差与视角拖动阈值保持一致（见 pointerdown 的 tol），避免出现“既没点中也没转视角”的空档
+    if (Math.hypot(dx, dy) < (down.tol || 14) && dt < 550) {
       handleTap(e.clientX, e.clientY, ts);
     }
   });
@@ -760,7 +773,7 @@ function bindGlobalEvents() {
     camDrag.lastX = e.clientX;
     camDrag.lastY = e.clientY;
     if (!camDrag.moved) {
-      if (Math.hypot(e.clientX - camDrag.startX, e.clientY - camDrag.startY) <= 9) return;
+      if (Math.hypot(e.clientX - camDrag.startX, e.clientY - camDrag.startY) <= (camDrag.threshold || 10)) return;
       camDrag.moved = true;
       activePointers.delete(e.pointerId); // 旋转手势不再触发点击 / 点地行走
       if (!camHintShown) { camHintShown = true; ui.hideCamHint(); }
@@ -785,16 +798,50 @@ function bindGlobalEvents() {
   };
   window.addEventListener('pointerup', endCamDrag);
   window.addEventListener('pointercancel', endCamDrag);
+
+  // 视角回正：小地图右下角按钮，或双击小地图（U1）
+  const resetBtn = document.getElementById('btnCamReset');
+  if (resetBtn) {
+    resetBtn.addEventListener('click', () => {
+      resetCamView();
+      audio.playPop();
+    });
+  }
+  const mmEl = document.getElementById('minimap');
+  if (mmEl) {
+    let lastTap = 0;
+    mmEl.addEventListener('pointerup', () => {
+      const now = performance.now();
+      if (now - lastTap < 380) {
+        lastTap = 0;
+        resetCamView();
+        audio.playPop();
+      } else {
+        lastTap = now;
+      }
+    });
+  }
 }
 
-function buildDprSteps() {
+/** 视角回正：水平转回人物前方（0），俯仰回到当前屏幕方向的默认角，平滑过渡 */
+function resetCamView() {
+  camYawTarget = 0;
+  camPitchTarget = camPitchBase;
+  camPitchTouched = false;
+  camDrag = null;
+}
+
+function buildDprSteps(keepIndex = false) {
   const max = pickPixelRatio();
   const set = new Set([max]);
   for (const v of [1.5, 1.25, 1.0, 0.85]) {
     if (v < max - 0.01) set.add(v);
   }
   dprSteps = [...set].sort((a, b) => b - a);
-  dprIdx = 0;
+  // 首次初始化归零；窗口尺寸变化（手机地址栏收放、横竖屏切换）时保留已适配的档位，
+  // 避免卡顿设备每次 resize 都被拉回最高分辨率重新掉帧（B4）
+  if (keepIndex) dprIdx = clamp(dprIdx, 0, dprSteps.length - 1);
+  else dprIdx = 0;
 }
 
 function applyDpr() {
@@ -806,9 +853,8 @@ function applyDpr() {
 function onResize() {
   const w = window.innerWidth;
   const h = window.innerHeight;
-  buildDprSteps();
-  renderer.setPixelRatio(dprSteps[0]);
-  renderer.setSize(w, h, false);
+  buildDprSteps(true);
+  applyDpr();
   camera.aspect = w / h;
   const portrait = h > w;
   camOffset.set(0, portrait ? 11.2 : 8.8, portrait ? 15.4 : 12.8);
@@ -1463,6 +1509,14 @@ function updateWorld(dt, t) {
     minimap.update(pos.x, pos.z, camYaw, avatar.heading, marks, t);
   }
 
+  // 视角偏离默认（水平转了 / 俯仰被调过）时高亮“回正”按钮，提示可以一键回到人物前方视角
+  const camDeviated = Math.abs(camYaw) > 0.05 || Math.abs(camPitch - camPitchBase) > 0.05;
+  if (camDeviated !== camResetOn) {
+    camResetOn = camDeviated;
+    const rb = document.getElementById('btnCamReset');
+    if (rb) rb.classList.toggle('on', camDeviated);
+  }
+
   // 靠近时把提示淡出
   if (speedNow > 1.5) {
     const hint = document.getElementById('hint');
@@ -1694,6 +1748,12 @@ function boot() {
     get camPitchLimits() { return { min: CAM_PITCH_MIN, max: CAM_PITCH_MAX }; },
     get camDrag() { return camDrag; },
     get minimap() { return minimap; },
+    resetCamView,
+    /** 测试用：直接设置动态分辨率档位下标（0 = 最高） */
+    setDprIndex(i) {
+      dprIdx = clamp(Math.round(i), 0, dprSteps.length - 1);
+      applyDpr();
+    },
     /** 测试用：直接设置镜头视角（水平偏航 + 可选俯仰） */
     setCamView(yaw, pitch) {
       let a = yaw;

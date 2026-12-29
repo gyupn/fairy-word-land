@@ -94,8 +94,11 @@
     <!-- 世界内 HUD -->
     <div id="hud" class="hidden">
       <div class="hud-topleft">
-        <div id="minimap" class="minimap" aria-label="地图总览">
-          <canvas id="minimapCanvas"></canvas>
+        <div class="minimap-wrap">
+          <div id="minimap" class="minimap" aria-label="地图总览">
+            <canvas id="minimapCanvas"></canvas>
+          </div>
+          <button id="btnCamReset" class="mm-reset" aria-label="视角回正" title="视角回正">🧭</button>
         </div>
         <button id="btnCollectionTop" class="pill pill-star" aria-label="打开单词本">
           <span class="pill-icon">⭐</span><span id="starCount">0</span><span class="pill-label">已收集</span>

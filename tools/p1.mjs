@@ -107,13 +107,22 @@ const card = await page.evaluate(() => ({
 check('P1-5', '单词卡显示音标，124 个单词音标齐全', card.show && card.en === 'apple' && card.ipa === '/ˈæpl/' && card.ipaShown && card.ipaTotal === 124 && card.ipaMissing.length === 0, JSON.stringify({ ipa: card.ipa, total: card.ipaTotal, missing: card.ipaMissing }));
 await shot('71-p1-wordcard');
 
-// 字母拼读
+// 字母拼读：字母用独立音频元素逐个完整播放（约 1.4–1.8s/个），读完 5 个字母后再读整个单词
 await page.click('#btnSpell');
 await wait(180);
-const sp1 = await page.evaluate(() => ({ last: window.__fairy.audio.lastPlayed, src: window.__fairy.audio._el ? window.__fairy.audio._el.src : '' }));
-check('P1-5', '字母拼读：逐个读字母（字母音频序列）', sp1.last && sp1.last.path === 'spelling:apple' && /a p p l e/.test(sp1.last.text) && /\/letters\/[a-z]\.mp3$/.test(sp1.src), JSON.stringify({ text: sp1.last && sp1.last.text, src: sp1.src.split('/').slice(-2).join('/') }));
-await wait(2600);
-const sp2 = await page.evaluate(() => ({ last: window.__fairy.audio.lastPlayed }));
+const sp1 = await page.evaluate(() => ({
+  last: window.__fairy.audio.lastPlayed,
+  spellSrc: window.__fairy.audio._spellEl ? window.__fairy.audio._spellEl.src : '',
+  mainSrc: window.__fairy.audio._el ? window.__fairy.audio._el.src : '',
+}));
+check('P1-5', '字母拼读：逐个读字母（字母音频序列，独立播放元素不打断主朗读）', sp1.last && sp1.last.path === 'spelling:apple' && /a p p l e/.test(sp1.last.text) && /\/letters\/[a-z]\.mp3$/.test(sp1.spellSrc), JSON.stringify({ text: sp1.last && sp1.last.text, src: sp1.spellSrc.split('/').slice(-2).join('/') }));
+// 等字母全部播完并自动读整个单词（无头环境音频播放较慢，轮询最多 25 秒）
+let sp2 = { last: null };
+for (let i = 0; i < 100; i++) {
+  await wait(250);
+  sp2 = await page.evaluate(() => ({ last: window.__fairy.audio.lastPlayed, lock: window.__fairy.audio._spellLock }));
+  if (sp2.last && sp2.last.path === 'words/apple.mp3') break;
+}
 check('P1-5', '字母拼读完自动读整个单词', sp2.last && sp2.last.path === 'words/apple.mp3', JSON.stringify({ path: sp2.last && sp2.last.path }));
 
 // 语速切换
