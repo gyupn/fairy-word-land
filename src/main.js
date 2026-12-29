@@ -10,6 +10,7 @@ import { Quest } from './quest.js';
 import { Tutorial } from './tutorial.js';
 import { NavGrid } from './nav.js';
 import { Minimap } from './minimap.js';
+import { Review } from './review.js';
 import { QUIZZES } from './quizzes.js';
 import { clamp, damp, makeRng } from './core.js';
 
@@ -49,6 +50,21 @@ let camDrag = null;      // { id, lastX, lastY, startX, startY, moved, threshold
 let camHintShown = false;
 let camResetOn = false;  // “视角回正”按钮当前是否处于高亮（视角偏离默认）状态
 let minimap = null;
+let review = null;
+// 视角缩放 / 避障（第二批）：双指捏合缩放 + 相机落入树冠/房屋时自动拉近
+const CAM_ZOOM_MIN = 0.55;       // 最近：约 8.5 米
+const CAM_ZOOM_MAX = 1.55;       // 最远：约 24 米
+const CAM_MIN_DIST = 5.0;        // 避障拉近的最小距离
+let camZoom = 1;
+let camZoomTarget = 1;
+let camDist = 0;                 // 当前有效轨道半径（含缩放与避障）
+let camBlockers = [];            // 高大遮挡物 { x, z, r, top }
+let pinch = null;                // { ids:[a,b], dist0, zoom0 }
+const canvasTouches = new Map(); // 画布上的触摸指针（用于双指捏合）
+// 视角手势提示只首次展示（localStorage 记忆），之后靠右侧把手提示
+const CAM_HINT_KEY = 'fairy-word-land-cam-hint';
+let camHintSeen = false;
+try { camHintSeen = localStorage.getItem(CAM_HINT_KEY) === '1'; } catch (e) { /* ignore */ }
 
 // 人物双击对话
 const lastNpcTap = { id: null, t: 0 };
@@ -94,6 +110,7 @@ let wordRate = settings.rate === 'normal' ? 'normal' : 'slow';
 let gateUnlocked = false;
 let gateAnswer = 0;
 let recorder = null;
+let recPending = false; // 正在申请麦克风 / 启动录音中（B8：防重复点击并发创建多个录音）
 let lastRecordingUrl = null;
 let playRecAudio = null;
 const dialogueBag = new Map();
@@ -202,6 +219,18 @@ function buildReportData() {
   }
   rev.sort((a, b) => a.pri - b.pri || a.due - b.due);
   const review = rev.slice(0, 5).map(({ word, zh, emoji, reason }) => ({ word, zh, emoji, reason }));
+  // 错词本：答错过的词按错误次数从多到少（再看答对次数少、最久没练的）
+  const weak = [];
+  for (const w of Object.keys(progress)) {
+    const p = progress[w] || {};
+    const wrong = p.wrong || 0;
+    if (wrong > 0) {
+      const info = wordInfo(w);
+      weak.push({ word: w, zh: info.zh, emoji: info.emoji, wrong, right: p.right || 0, last: p.last || 0 });
+    }
+  }
+  weak.sort((a, b) => b.wrong - a.wrong || a.right - b.right || a.last - b.last);
+  const weakWords = weak.slice(0, 5).map(({ word, zh, emoji, wrong }) => ({ word, zh, emoji, wrong }));
   return {
     learned: learned.size,
     total: ALL_WORDS.length,
@@ -212,6 +241,7 @@ function buildReportData() {
     streak: stats.streak || 0,
     topWords,
     review,
+    weak: weakWords,
     rangeLabel: `${days[0].label} - ${days[6].label}`,
   };
 }
@@ -256,10 +286,15 @@ function init() {
     box.getBoundingSphere(sphere);
     it.center.y = Math.max(it.center.y, it.baseY + 0.3);
     it.radius = Math.max(0.35, sphere.radius);
+    it.topY = box.max.y;
     // 解析拾取用的命中球：小物品给一个下限半径，大物品限制上限避免遮挡邻近物品
     it.hitCenter = it.center.clone();
     it.hitRadius = clamp(it.radius * 0.82, 0.62, 2.2);
   }
+  // 相机避障用的高大遮挡物（树冠、房屋、游乐设施等）：相机点落入其圆柱范围时把相机拉近（B6）
+  camBlockers = world.items
+    .filter((it) => it.data.word !== 'water' && it.data.kind !== 'npc' && it.topY >= 2.3 && it.radius >= 0.6)
+    .map((it) => ({ x: it.baseX, z: it.baseZ, r: Math.min(3.2, Math.max(0.75, it.radius * 0.8)), top: it.topY }));
 
   // 预览场景
   initPreview();
@@ -311,8 +346,22 @@ function init() {
       persist();
       ui.setHint('点右下角 🎯 听音找物，双击人物聊聊天', 9000);
       setTimeout(() => {
-        if (state === 'world' && !quest.active) quest.start();
+        if (state === 'world' && !quest.active && !(review && review.active)) quest.start();
       }, skipped ? 500 : 1100);
+    },
+  });
+
+  // 复习卡（听音选图，间隔重复）
+  review = new Review({
+    ui, words: ALL_WORDS, learned, progress, persist,
+    toast: (t, ms) => ui.toast(t, ms),
+    addLearned(word) {
+      if (!learned.has(word)) {
+        learned.add(word);
+        ui.setStars(learned.size);
+        persist();
+        ui.refreshCollection();
+      }
     },
   });
 
@@ -453,6 +502,7 @@ const handlers = {
   },
   canJoystick() {
     if (state !== 'world' || isSheetOpen()) return false;
+    if (review && review.active) return false; // 复习时先专注答题
     const done = document.getElementById('questDone');
     if (done && !done.classList.contains('hidden')) return false;
     const gate = document.getElementById('gate');
@@ -515,8 +565,31 @@ const handlers = {
     ui.ringDialogue();
   },
   openCollection() {
+    if (review && review.active) review.stop(true);
     audio.playTap();
     ui.openCollection(ALL_WORDS, learned, (w) => speakWord(w));
+  },
+  startReview() {
+    if (!review) return;
+    if (tutorial && tutorial.active) tutorial.skip();
+    if (review.active) {
+      review.stop();
+      audio.playBack();
+      return;
+    }
+    if (quest && quest.active) quest.stop(true);
+    ui.hideQuestDone();
+    if (review.start()) {
+      audio.playTap();
+      ui.hideHint();
+    }
+  },
+  repeatReview() {
+    if (review) review.repeat();
+  },
+  closeReview() {
+    if (review) review.stop();
+    audio.playBack();
   },
   speakWord(w) {
     audio.playPop();
@@ -589,12 +662,14 @@ const handlers = {
       quest.stop();
       audio.playBack();
     } else {
+      if (review && review.active) review.stop(true);
       quest.start();
       audio.playTap();
     }
   },
   questAgain() {
     ui.hideQuestDone();
+    if (review && review.active) review.stop(true);
     if (quest) quest.start();
     audio.playTap();
   },
@@ -683,11 +758,18 @@ function enterWorld(resetPos) {
   camPitchTarget = camPitchBase;
   camPitchTouched = false;
   camDrag = null;
+  camZoom = 1;
+  camZoomTarget = 1;
+  camDist = camRadius;
+  pinch = null;
+  canvasTouches.clear();
+  document.body.classList.remove('cam-dragging');
   camResetOn = false;
   const resetBtn = document.getElementById('btnCamReset');
   if (resetBtn) resetBtn.classList.remove('on');
   ui.setStars(learned.size);
   if (quest) quest.stop(true);
+  if (review) review.stop(true);
   const started = tutorial ? tutorial.startIfNeeded(tutorialDone, learned.size) : false;
   if (started) {
     ui.hideHint();
@@ -700,7 +782,7 @@ function enterWorld(resetPos) {
   if (!audio.voiceSupported) {
     ui.toast('当前浏览器不支持语音朗读，可看图学习单词', 3200);
   }
-  if (!camHintShown) ui.showCamHint(6500);
+  if (!camHintShown && !camHintSeen) ui.showCamHint(6500);
   if (settings.music) audio.startMusic();
 }
 
@@ -728,13 +810,32 @@ function bindGlobalEvents() {
     }
   });
   window.addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
-  window.addEventListener('blur', () => { keys.clear(); joy.x = 0; joy.y = 0; camDrag = null; });
+  window.addEventListener('blur', () => { keys.clear(); joy.x = 0; joy.y = 0; camDrag = null; pinch = null; canvasTouches.clear(); activePointers.clear(); document.body.classList.remove('cam-dragging'); });
   document.addEventListener('visibilitychange', () => { if (document.hidden) persist(); });
 
   const canvas = document.getElementById('scene');
   // 画布按 pointerId 跟踪多个指针：支持一手摇杆 + 一手点物品，或两指同时点击
   canvas.addEventListener('pointerdown', (e) => {
     if (state !== 'world') return;
+    // B10：捕获指针，手指移出画布/窗口后松手也能收到 pointerup，不残留状态
+    try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+    // U3：双指捏合缩放（两指都在画布上时进入缩放，取消点击与旋转）
+    if (e.pointerType === 'touch') {
+      canvasTouches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (canvasTouches.size === 2 && !isSheetOpen()) {
+        const pts = [...canvasTouches.entries()];
+        const dist0 = Math.hypot(pts[0][1].x - pts[1][1].x, pts[0][1].y - pts[1][1].y);
+        if (dist0 > 24) {
+          // 先记为“待定捏合”：两指没明显张开/合拢就抬起时仍按两次点击处理（不丢双指点击物品）
+          pinch = { ids: [pts[0][0], pts[1][0]], dist0, zoom0: camZoomTarget, active: false };
+          camDrag = null;
+          document.body.classList.remove('cam-dragging');
+          // 第二根手指也登记为点击候选：两指没明显移动就抬起时仍按两次点击处理（P1-12）
+          activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY, t: e.timeStamp || performance.now(), tol: 14 });
+          return;
+        }
+      }
+    }
     const w = window.innerWidth;
     // 屏幕右侧：按住滑动旋转视角。按在物品上时给更大的容差（20px），孩子手抖也不会把
     // 一次点物品误判成转视角；空白区域 10px 即可开始旋转（B5）
@@ -757,6 +858,8 @@ function bindGlobalEvents() {
     const ts = e.timeStamp || performance.now();
     const dt = ts - down.t;
     if (state !== 'world') return;
+    // B10：移出视口后松手不算点击
+    if (e.clientX < 0 || e.clientY < 0 || e.clientX > window.innerWidth || e.clientY > window.innerHeight) return;
     // 点击容差与视角拖动阈值保持一致（见 pointerdown 的 tol），避免出现“既没点中也没转视角”的空档
     if (Math.hypot(dx, dy) < (down.tol || 14) && dt < 550) {
       handleTap(e.clientX, e.clientY, ts);
@@ -765,8 +868,25 @@ function bindGlobalEvents() {
   canvas.addEventListener('pointercancel', (e) => { activePointers.delete(e.pointerId); });
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
-  // 视角拖动：移动超过 9px 才算旋转（否则仍是一次点击）；横向 = 左右 360°，纵向 = 上下俯仰
+  // 视角拖动 / 双指缩放：横向 = 左右 360°，纵向 = 上下俯仰（移动超过阈值才算旋转，否则仍按点击处理）
   window.addEventListener('pointermove', (e) => {
+    if (e.pointerType === 'touch' && canvasTouches.has(e.pointerId)) {
+      canvasTouches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pinch && pinch.ids.includes(e.pointerId)) {
+        const a = canvasTouches.get(pinch.ids[0]);
+        const b = canvasTouches.get(pinch.ids[1]);
+        if (a && b) {
+          const dist = Math.max(20, Math.hypot(a.x - b.x, a.y - b.y));
+          if (!pinch.active) {
+            if (Math.abs(dist - pinch.dist0) <= 16) return; // 还没明显捏合/张开：仍可能是双指点击
+            pinch.active = true;
+            for (const id of pinch.ids) activePointers.delete(id); // 确认是缩放：取消点击
+          }
+          camZoomTarget = clamp(pinch.zoom0 * (dist / pinch.dist0), CAM_ZOOM_MIN, CAM_ZOOM_MAX);
+        }
+        return;
+      }
+    }
     if (!camDrag || e.pointerId !== camDrag.id) return;
     const dx = e.clientX - camDrag.lastX;
     const dy = e.clientY - camDrag.lastY;
@@ -776,7 +896,13 @@ function bindGlobalEvents() {
       if (Math.hypot(e.clientX - camDrag.startX, e.clientY - camDrag.startY) <= (camDrag.threshold || 10)) return;
       camDrag.moved = true;
       activePointers.delete(e.pointerId); // 旋转手势不再触发点击 / 点地行走
-      if (!camHintShown) { camHintShown = true; ui.hideCamHint(); }
+      document.body.classList.add('cam-dragging'); // U2：拖动时右侧把手高亮
+      if (!camHintShown) {
+        camHintShown = true;
+        camHintSeen = true;
+        try { localStorage.setItem(CAM_HINT_KEY, '1'); } catch (err) { /* ignore */ }
+        ui.hideCamHint();
+      }
     }
     if (dx) {
       camYawTarget -= dx * CAM_ROT_PER_PX;
@@ -790,14 +916,19 @@ function bindGlobalEvents() {
       camPitchTouched = true;
     }
   });
-  const endCamDrag = (e) => {
+  const endPointer = (e) => {
+    if (e && e.pointerType === 'touch') {
+      canvasTouches.delete(e.pointerId);
+      if (pinch && pinch.ids.includes(e.pointerId)) pinch = null;
+    }
     if (!camDrag) return;
     if (e && e.pointerId !== undefined && e.pointerId !== camDrag.id) return;
     // 松开手指：保持拖动到的视角（目标角保留，阻尼继续收敛到该视角，不再自动回正）
     camDrag = null;
+    document.body.classList.remove('cam-dragging');
   };
-  window.addEventListener('pointerup', endCamDrag);
-  window.addEventListener('pointercancel', endCamDrag);
+  window.addEventListener('pointerup', endPointer);
+  window.addEventListener('pointercancel', endPointer);
 
   // 视角回正：小地图右下角按钮，或双击小地图（U1）
   const resetBtn = document.getElementById('btnCamReset');
@@ -810,17 +941,42 @@ function bindGlobalEvents() {
   const mmEl = document.getElementById('minimap');
   if (mmEl) {
     let lastTap = 0;
+    let tapTimer = null;
     mmEl.addEventListener('pointerup', () => {
       const now = performance.now();
       if (now - lastTap < 380) {
+        // 双击小地图：视角回正（并收起全图）
+        clearTimeout(tapTimer);
         lastTap = 0;
+        setMinimapExpanded(false);
         resetCamView();
         audio.playPop();
       } else {
         lastTap = now;
+        // 单击小地图：展开 / 收起全图总览（延迟 300ms 判定，避免与双击冲突）
+        clearTimeout(tapTimer);
+        tapTimer = setTimeout(() => { toggleMinimap(); }, 300);
       }
     });
   }
+}
+
+/** 展开 / 收起小地图全图总览 */
+function setMinimapExpanded(v) {
+  if (!minimap) return;
+  v = !!v;
+  if (minimap.expanded === v) return;
+  minimap.setExpanded(v);
+  const wrap = document.querySelector('.minimap-wrap');
+  if (wrap) wrap.classList.toggle('expanded', v);
+  const el = document.getElementById('minimap');
+  if (el) el.setAttribute('aria-label', v ? '地图全图（点击收起）' : '地图总览（点击展开全图）');
+}
+
+function toggleMinimap() {
+  if (!minimap) return;
+  setMinimapExpanded(!minimap.expanded);
+  audio.playTap();
 }
 
 /** 视角回正：水平转回人物前方（0），俯仰回到当前屏幕方向的默认角，平滑过渡 */
@@ -828,6 +984,7 @@ function resetCamView() {
   camYawTarget = 0;
   camPitchTarget = camPitchBase;
   camPitchTouched = false;
+  camZoomTarget = 1;
   camDrag = null;
 }
 
@@ -857,9 +1014,12 @@ function onResize() {
   applyDpr();
   camera.aspect = w / h;
   const portrait = h > w;
+  const prevRadius = camRadius;
   camOffset.set(0, portrait ? 11.2 : 8.8, portrait ? 15.4 : 12.8);
   camPitchBase = Math.atan2(camOffset.y, camOffset.z);
   camRadius = Math.hypot(camOffset.y, camOffset.z);
+  // 首次初始化或横竖屏切换（基础半径变化）时，有效轨道半径同步到新基础值
+  if (!camDist || Math.abs(prevRadius - camRadius) > 0.5) camDist = camRadius;
   // 没有手动调过俯仰时跟随屏幕方向使用默认俯仰；调过则保留并夹到合法范围
   if (!camPitchTouched) {
     camPitch = camPitchBase;
@@ -1125,7 +1285,10 @@ function answerQuiz(i) {
   if (!opt) return;
   audio.playPop();
   audio.speak(opt.en, { rate: 0.85, pitch: 1.18, key: { type: 'quiz', word: dlg.word, part: `o${i}` } });
-  ui.showQuizAnswer({ option: opt, reply: opt.reply, npc: dlg.word, npcZh: dlg.zhName, emoji: dlg.emoji });
+  ui.showQuizAnswer({
+    option: opt, reply: opt.reply, npc: dlg.word, npcZh: dlg.zhName, emoji: dlg.emoji,
+    key: { type: 'quiz', word: dlg.word, part: `r${i}` },
+  });
   setTimeout(() => {
     const cur = ui._lastDialogue;
     if (!cur || !cur.answered || cur.word !== dlg.word) return;
@@ -1154,6 +1317,7 @@ function requestSettings() {
 }
 
 function openParentCenter() {
+  if (review && review.active) review.stop(true);
   ui.openSettings(
     { voice: settings.voice, music: settings.music, sfx: settings.sfx, lowPower: settings.lowPower },
     buildReportData()
@@ -1208,6 +1372,7 @@ async function startRecording(kind) {
     stopRecording();
     return;
   }
+  if (recPending) return; // 正在申请麦克风权限/启动录音，忽略重复点击（B8）
   if (playRecAudio) {
     try { playRecAudio.pause(); } catch (e) { /* ignore */ }
     playRecAudio = null;
@@ -1217,10 +1382,12 @@ async function startRecording(kind) {
     return;
   }
   audio.stopSpeak();
+  recPending = true; // B8：申请麦克风/启动期间忽略重复点击，避免并发创建多个录音
   let stream;
   try {
     stream = await navigator.mediaDevices.getUserMedia({ audio: true });
   } catch (e) {
+    recPending = false;
     ui.toast('没有拿到麦克风权限，请在系统设置里允许后再试', 2400);
     return;
   }
@@ -1228,6 +1395,7 @@ async function startRecording(kind) {
   try {
     mr = new MediaRecorder(stream);
   } catch (e) {
+    recPending = false;
     try { stream.getTracks().forEach((t) => t.stop()); } catch (err) { /* ignore */ }
     ui.toast('当前设备无法录音', 2000);
     return;
@@ -1278,10 +1446,12 @@ async function startRecording(kind) {
   } catch (e) {
     rec.active = false;
     recorder = null;
+    recPending = false;
     try { stream.getTracks().forEach((t) => t.stop()); } catch (err) { /* ignore */ }
     ui.toast('录音启动失败，请重试', 1800);
     return;
   }
+  recPending = false;
   ui.setRecBar('rec', '🎤 录音中… 对着麦克风读一读');
   // 最长 5 秒自动结束
   rec.timer = setTimeout(() => {
@@ -1472,21 +1642,47 @@ function updateWorld(dt, t) {
     speed: speedNow,
   });
 
-  // 视角偏航 / 俯仰：拖动时紧跟手势，松手后保持当前视角（不再自动回正）
+  // 视角偏航 / 俯仰 / 缩放：拖动时紧跟手势，松手后保持当前视角（不再自动回正）
   camYaw = dampAngle(camYaw, camYawTarget, camDrag ? 24 : 14, dt);
   if (camYaw > Math.PI) camYaw -= Math.PI * 2;
   else if (camYaw < -Math.PI) camYaw += Math.PI * 2;
   if (Math.abs(camYaw - camYawTarget) < 0.0008) camYaw = camYawTarget;
   camPitch = damp(camPitch, camPitchTarget, camDrag ? 24 : 14, dt);
   if (Math.abs(camPitch - camPitchTarget) < 0.0008) camPitch = camPitchTarget;
+  camZoom = damp(camZoom, camZoomTarget, 14, dt);
+  if (Math.abs(camZoom - camZoomTarget) < 0.001) camZoom = camZoomTarget;
 
-  // 相机跟随：绕人物做球面轨道（水平 360° 偏航 + 上下俯仰；默认视角与原越肩视角完全一致）
-  const orbitH = Math.cos(camPitch) * camRadius;
-  const orbitY = Math.sin(camPitch) * camRadius;
+  // 相机跟随：以人物为球心做轨道运动（水平 360° 偏航 + 上下俯仰 + 双指缩放；默认视角与原越肩视角一致，B7）
+  const cp = Math.cos(camPitch);
+  const sp = Math.sin(camPitch);
+  const dirX = Math.sin(camYaw) * cp;
+  const dirZ = Math.cos(camYaw) * cp;
+  let wantR = clamp(camRadius * camZoom, CAM_MIN_DIST, camRadius * CAM_ZOOM_MAX);
+  // 相机避障（B6）：相机点落入树冠 / 房屋等高物体内部时，沿视线把相机拉近到障碍物外
+  for (const b of camBlockers) {
+    const dx = b.x - pos.x;
+    const dz = b.z - pos.z;
+    if (Math.abs(dx) > wantR + b.r || Math.abs(dz) > wantR + b.r) continue;
+    const hx = dx - dirX * wantR;
+    const hz = dz - dirZ * wantR;
+    if (hx * hx + hz * hz > b.r * b.r) continue; // 相机点不在该障碍物水平范围内
+    if (sp * wantR > b.top + 0.35) continue;     // 相机在障碍物上方，不挡
+    const a = dirX * dirX + dirZ * dirZ;
+    if (a < 1e-4) continue;
+    const bq = dirX * dx + dirZ * dz;
+    const c = dx * dx + dz * dz - b.r * b.r;
+    const disc = bq * bq - a * c;
+    if (disc <= 0) continue;
+    // 二次方程 a·t² - 2·bq·t + c = 0 的较小根 = 射线进入障碍物的距离
+    const tEnter = (bq - Math.sqrt(disc)) / a;
+    if (tEnter > 0.4) wantR = Math.min(wantR, Math.max(CAM_MIN_DIST, tEnter - 0.5));
+  }
+  camDist = damp(camDist, wantR, camDrag ? 12 : 5, dt);
+  if (Math.abs(camDist - wantR) < 0.01) camDist = wantR;
   const desired = tmpV.set(
-    pos.x * 0.88 + Math.sin(camYaw) * orbitH,
-    orbitY,
-    pos.z * 0.88 + Math.cos(camYaw) * orbitH
+    pos.x + dirX * camDist,
+    sp * camDist,
+    pos.z + dirZ * camDist
   );
   const k = 1 - Math.exp(-(camDrag ? 10 : 4.2) * dt);
   camPos.lerp(desired, k);
@@ -1803,6 +1999,19 @@ function boot() {
     get camPitchLimits() { return { min: CAM_PITCH_MIN, max: CAM_PITCH_MAX }; },
     get camDrag() { return camDrag; },
     get minimap() { return minimap; },
+    get camZoom() { return camZoom; },
+    get camZoomTarget() { return camZoomTarget; },
+    get camDist() { return camDist; },
+    get camBlockers() { return camBlockers; },
+    get pinch() { return pinch; },
+    get review() { return review; },
+    setMinimapExpanded,
+    toggleMinimap,
+    /** 测试用：直接设置缩放倍率 */
+    setCamZoom(v) {
+      camZoomTarget = clamp(v, CAM_ZOOM_MIN, CAM_ZOOM_MAX);
+      camZoom = camZoomTarget;
+    },
     resetCamView,
     /** 测试用：直接设置动态分辨率档位下标（0 = 最高） */
     setDprIndex(i) {

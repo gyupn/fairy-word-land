@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="theme-color" content="#8fd8ff" />
-  <meta name="app-version" content="fwl-e9e58a8874">
+  <meta name="app-version" content="fwl-7ec2fac710">
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="description" content="童话英语乐园：面向低龄宝宝的 3D 互动英语启蒙世界，自由行走、点击物品听英语发音、双击人物学说场景对话。" />
@@ -13,7 +13,7 @@
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="apple-touch-icon" href="./assets/icons/apple-touch-icon.png" />
   <meta name="apple-mobile-web-app-title" content="童话英语" />
-  <link rel="stylesheet" href="./src/style.160cbfe812.css" />
+  <link rel="stylesheet" href="./src/style.ffbeb64ee3.css" />
 </head>
 <body>
   <div id="app">
@@ -173,6 +173,23 @@
       <!-- 视角旋转提示（首次进入世界时短暂显示） -->
       <div id="camHint" class="cam-hint hidden">↕ 右侧滑动 上下左右自由转视角</div>
 
+      <!-- 右侧视角手势把手（常驻淡显，拖动时高亮） -->
+      <div id="camHandle" class="cam-handle" aria-hidden="true"><span>↕</span></div>
+
+      <!-- 复习卡（听音选图） -->
+      <div id="reviewCard" class="review-card" aria-live="polite">
+        <div class="rv-head">
+          <span class="rv-title">🔁 听一听，选一选</span>
+          <span class="rv-progress" id="rvProgress">1 / 5</span>
+          <button id="btnRvClose" class="rv-close" aria-label="结束复习">✕</button>
+        </div>
+        <div class="rv-prompt">
+          <button id="btnRvRepeat" class="rv-speaker" aria-label="再听一次">🔊</button>
+          <span class="rv-tip" id="rvTip">听声音，点出正确的图片</span>
+        </div>
+        <div class="rv-options" id="rvOptions"></div>
+      </div>
+
       <!-- 跟读录音条 -->
       <div id="recBar" class="rec-bar">
         <span class="rec-dot"></span>
@@ -188,12 +205,18 @@
       </div>
 
       <div class="hud-bottomright">
+        <button id="btnReview" class="round-btn round-btn-review" aria-label="听音选图复习">
+          <span class="rb-icon">🔁</span>
+          <span class="rb-label">复习</span>
+        </button>
         <button id="btnQuest" class="round-btn round-btn-quest" aria-label="找一找任务">
           <span class="rb-icon">🎯</span>
+          <span class="rb-label">找一找</span>
         </button>
         <button id="btnBook" class="round-btn" aria-label="打开单词本">
           <span class="rb-icon">📖</span>
           <em id="bookCount">0</em>
+          <span class="rb-label">单词本</span>
         </button>
       </div>
     </div>
@@ -223,6 +246,7 @@
           <button class="close-btn" data-close="collection" aria-label="关闭">✕</button>
         </div>
         <div class="col-progress"><i id="colBar"></i></div>
+        <button id="btnReviewFromBook" class="btn btn-soft col-review">🔁 听音选图复习（5 题）</button>
         <div class="col-tabs" id="colTabs"></div>
         <div class="col-grid" id="colGrid"></div>
       </div>
@@ -303,6 +327,6 @@
     </div>
   </div>
 
-  <script src="./assets/app.9f9f4c4926.js"></script>
+  <script src="./assets/app.2cc14cf6da.js"></script>
 </body>
 </html>

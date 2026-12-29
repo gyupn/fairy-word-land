@@ -451,7 +451,7 @@ const report = await page.evaluate(() => {
   };
 });
 check('P1-8', '学习统计：时长 / 点读次数 / 最常点读 / 建议复习（到期复习）', report.days === 7 && report.todayMs > 0 && report.taps > 0 && report.topCount >= 1 && report.topCount <= 5 && report.review.includes('apple:到期复习'), JSON.stringify(report));
-check('P1-8', '可生成学习报告分享图片（640×880 PNG）', report.canvasW === 640 && report.canvasH === 880 && report.pngLen > 8000, `png dataURL length=${report.pngLen}`);
+check('P1-8', '可生成学习报告分享图片（640×1100 PNG，含错词本一栏）', report.canvasW === 640 && report.canvasH === 1100 && report.pngLen > 8000, `png dataURL length=${report.pngLen}`);
 await page.click('#btnShareReport');
 let shareToast = { toast: '', shown: false };
 for (let i = 0; i < 16; i++) {

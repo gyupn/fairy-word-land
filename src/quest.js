@@ -28,6 +28,7 @@ export class Quest {
     this.active = true;
     this.d.ui.hideQuestDone();
     this.d.ui.hideDialogue();
+    this.d.ui.hideWord(); // 避免上一张单词卡与任务条叠在同一位置
     this.d.ui.showQuestBar();
     this._newRound();
   }

@@ -814,8 +814,11 @@ button { font-family: inherit; }
   background: linear-gradient(180deg, #ffffff, #f1ecff);
   box-shadow: 0 6px 0 #cfc6ee, 0 16px 28px rgba(60, 40, 110, 0.25);
   cursor: pointer;
-  display: grid;
-  place-items: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
   transition: transform 0.12s, box-shadow 0.12s;
 }
 .round-btn:active { transform: translateY(4px); box-shadow: 0 2px 0 #cfc6ee; }
@@ -1668,3 +1671,140 @@ body.speaking .qb-btn { animation: speakWave 1s ease-out infinite; }
 /* 引导气泡不拦截点击（只有"跳过引导"按钮可点），避免挡住目标物品 */
 #hud .tutorial { pointer-events: none; }
 #hud .tutorial .tut-skip { pointer-events: auto; }
+
+
+/* ============================================================ 第二批：复习卡 / 视角缩放与避障 / 小地图全图 / 触控与可读性 */
+/* 右下角按钮：图标 + 文字标签 */
+.rb-label { font-size: 11px; font-weight: 900; line-height: 1; color: #6b6484; letter-spacing: 0.3px; }
+.round-btn-review { background: linear-gradient(180deg, #f2fff6, #d9f7e3); box-shadow: 0 6px 0 #9bd9b4, 0 14px 24px rgba(40, 120, 80, 0.22); }
+.round-btn-review:active { box-shadow: 0 2px 0 #9bd9b4; }
+.round-btn-review .rb-icon { font-size: 28px; }
+.round-btn-review.active { background: linear-gradient(180deg, #d8ffe8, #a9efc6); box-shadow: 0 4px 0 #7cc79b; }
+
+/* 右侧视角手势把手：常驻淡显，拖动时高亮，不拦截点击 */
+.cam-handle {
+  position: absolute;
+  right: calc(4px + var(--safe-right));
+  top: 50%;
+  transform: translateY(-50%);
+  width: 24px;
+  height: 84px;
+  border-radius: 999px 0 0 999px;
+  border: 2px solid rgba(255, 255, 255, 0.7);
+  border-right: none;
+  background: rgba(255, 255, 255, 0.34);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  font-size: 15px;
+  font-weight: 900;
+  text-shadow: 0 1px 3px rgba(40, 60, 90, 0.45);
+  pointer-events: none;
+  opacity: 0.72;
+  transition: opacity 0.25s ease, background 0.25s ease, width 0.2s ease;
+  z-index: 3;
+}
+#hud .cam-handle { pointer-events: none; }
+body.cam-dragging .cam-handle { opacity: 1; background: rgba(255, 160, 60, 0.88); width: 32px; }
+body.dlg-open .cam-handle, body.rv-open .cam-handle { opacity: 0; }
+
+/* 小地图全图总览（点击小地图展开 / 收起） */
+.minimap-wrap { cursor: pointer; }
+.minimap-wrap.expanded { z-index: 6; --mm-size: 216px; }
+.minimap-wrap.expanded .minimap { box-shadow: 0 16px 36px rgba(40, 60, 90, 0.36), 0 0 0 3px rgba(255, 255, 255, 0.55); }
+
+/* 复习卡（听音选图） */
+.review-card {
+  position: absolute;
+  left: 50%;
+  bottom: calc(152px + var(--safe-bottom));
+  transform: translate(-50%, 24px) scale(0.94);
+  width: min(560px, 92vw);
+  padding: 12px 14px 14px;
+  background: rgba(255, 253, 249, 0.98);
+  border: 3px solid #fff;
+  border-radius: 28px;
+  box-shadow: 0 18px 42px rgba(58, 44, 90, 0.28);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.22s ease, transform 0.32s cubic-bezier(0.2, 1.45, 0.4, 1);
+  z-index: 8;
+}
+#hud .review-card { pointer-events: none; }
+#hud .review-card.show { opacity: 1; transform: translate(-50%, 0) scale(1); pointer-events: auto; }
+.rv-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.rv-title { font-size: 15px; font-weight: 900; color: #4a3f7a; }
+.rv-progress { font-size: 12.5px; font-weight: 800; color: #8a83a8; background: #f3f1fb; padding: 2px 8px; border-radius: 999px; }
+.rv-close { margin-left: auto; width: 36px; height: 36px; border-radius: 50%; border: none; background: #f1eefb; color: #6b6484; font-weight: 900; font-size: 13px; cursor: pointer; box-shadow: 0 3px 0 #ddd7f0; }
+.rv-close:active { transform: translateY(2px); box-shadow: 0 1px 0 #ddd7f0; }
+.rv-prompt { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+.rv-speaker { width: 50px; height: 50px; border-radius: 50%; border: none; cursor: pointer; font-size: 22px; display: grid; place-items: center; background: linear-gradient(180deg, #ffe08a, #ffc04d); box-shadow: 0 4px 0 #e09a2e; transition: transform 0.1s, box-shadow 0.1s; }
+.rv-speaker:active { transform: translateY(3px); box-shadow: 0 1px 0 #e09a2e; }
+.rv-speaker.ringing { animation: dlgPulse 0.7s ease-out; }
+.rv-tip { font-size: 13.5px; font-weight: 800; color: #7a7398; }
+.rv-options { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.rv-opt {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 104px;
+  padding: 12px 6px 10px;
+  border-radius: 20px;
+  border: 3px solid #e6e1f5;
+  background: #faf8ff;
+  cursor: pointer;
+  transition: transform 0.12s, border-color 0.2s, background 0.2s, opacity 0.2s;
+}
+.rv-opt:active { transform: scale(0.97); }
+.rv-opt .rv-emoji { font-size: 42px; line-height: 1.1; }
+.rv-opt .rv-word { font-family: var(--en-font); font-size: 15px; font-weight: 800; color: #4a3f7a; }
+.rv-opt.right { border-color: #5ecf8f; background: #e9fbf0; animation: rvPop 0.4s ease; }
+.rv-opt.wrong { border-color: #ff8a8a; background: #fff0f0; animation: rvShake 0.35s ease; }
+.rv-opt.dim { opacity: 0.45; }
+@keyframes rvPop { 0% { transform: scale(1); } 50% { transform: scale(1.06); } 100% { transform: scale(1); } }
+@keyframes rvShake { 0%, 100% { transform: translateX(0); } 25% { transform: translateX(-6px); } 75% { transform: translateX(6px); } }
+body.rv-open .toast { bottom: calc(330px + var(--safe-bottom)); }
+body.rv-open .cam-handle { opacity: 0; }
+.col-review { width: 100%; margin: 2px 0 8px; }
+.rp-list.rp-weak { grid-column: 1 / -1; }
+
+@media (max-width: 760px) {
+  .review-card { bottom: calc(162px + var(--safe-bottom)); width: 92vw; padding: 10px 12px 12px; border-radius: 24px; }
+  .rv-opt { min-height: 92px; padding: 9px 4px 8px; }
+  .rv-opt .rv-emoji { font-size: 36px; }
+  .rv-opt .rv-word { font-size: 13.5px; }
+  .minimap-wrap.expanded { --mm-size: min(58vw, 204px); }
+  .rb-label { font-size: 10px; }
+  .round-btn .rb-icon { font-size: 25px; }
+  .round-btn-quest .rb-icon { font-size: 24px; }
+}
+
+@media (max-height: 500px) and (min-aspect-ratio: 1 / 1) {
+  .rb-label { display: none; }
+  #btnReview { display: none; }
+  .minimap-wrap.expanded { --mm-size: 176px; }
+  .review-card { bottom: calc(12px + var(--safe-bottom)); width: min(500px, 60vw); padding: 8px 12px 10px; }
+  .rv-opt { min-height: 74px; padding: 6px 4px; }
+  .rv-opt .rv-emoji { font-size: 30px; }
+  .rv-prompt { margin-bottom: 6px; }
+  .rv-speaker { width: 42px; height: 42px; font-size: 18px; }
+}
+
+/* 低龄友好：触控目标不小于 44px（手机 / 平板） */
+@media (pointer: coarse), (max-width: 760px) {
+  .wc-tools { flex-wrap: nowrap; }
+  .wc-tool { flex: 1 1 0; justify-content: center; min-height: 44px; padding: 8px 6px; font-size: 13px; }
+  .wc-tool b { font-size: 16px; }
+  .qb-btn { flex-basis: 44px; width: 44px; height: 44px; font-size: 20px; }
+  .qb-close { flex-basis: 44px; width: 44px; height: 44px; font-size: 14px; }
+  .dlg-btn, .dlg-rec { width: 44px; height: 44px; font-size: 19px; }
+  .dlg-close { width: 44px; height: 44px; font-size: 15px; }
+  .mm-reset { width: 44px; height: 44px; font-size: 20px; right: -8px; bottom: -8px; }
+  .tut-skip { min-height: 40px; padding: 8px 14px; font-size: 13px; }
+  .it-close { min-width: 40px; min-height: 40px; font-size: 16px; }
+  .close-btn { min-width: 44px; min-height: 44px; }
+}

@@ -11,7 +11,8 @@
     "test": "node tools/interact.mjs",
     "pack": "node build.mjs && python tools/pack.py",
     "test:p2": "node tools/p2.mjs",
-    "test:update": "node tools/update.mjs"
+    "test:update": "node tools/update.mjs",
+    "test:p3": "node tools/p3.mjs"
   },
   "keywords": [
     "kids",

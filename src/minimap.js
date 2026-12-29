@@ -47,10 +47,20 @@ export class Minimap {
     this.viewRadius = opts.viewRadius || 23; // 以人物为中心，显示周围约 23 米的半径
     this.cssSize = 0;
     this.dpr = 1;
-    this.last = { x: 0, z: 0, yaw: 0, heading: 0, markers: 0 };
+    this.last = { x: 0, z: 0, yaw: 0, heading: 0, markers: 0, expanded: false };
     this._sig = '';
     this._t = -1;
+    this.expanded = false; // 是否展开为全图总览（点击小地图切换）
     this._static = this._buildStatic();
+  }
+
+  /** 切换全图总览 / 局部雷达模式 */
+  setExpanded(v) {
+    v = !!v;
+    if (v === this.expanded) return;
+    this.expanded = v;
+    this._sig = '';
+    this._t = -1;
   }
 
   resize() {
@@ -266,13 +276,18 @@ export class Minimap {
     const hasMark = markers.length > 0;
     const minGap = hasMark ? 0.08 : 0.03;
     if (t - this._t < minGap) return;
-    const sig = x.toFixed(2) + ',' + z.toFixed(2) + ',' + yaw.toFixed(3) + ',' + heading.toFixed(2) + ',' + (hasMark ? markers.map((m) => m.x.toFixed(1) + ':' + m.z.toFixed(1)).join('|') : '');
+    const sig = (this.expanded ? 'E|' : 'L|') + x.toFixed(2) + ',' + z.toFixed(2) + ',' + yaw.toFixed(3) + ',' + heading.toFixed(2) + ',' + (hasMark ? markers.map((m) => m.x.toFixed(1) + ':' + m.z.toFixed(1)).join('|') : '');
     if (!hasMark && sig === this._sig) { this._t = t; return; }
     if (!this.resize()) return;
     this._sig = sig;
     this._t = t;
     const ctx = this.ctx;
     const size = this.cssSize;
+    if (this.expanded) {
+      this._drawOverview(ctx, size, x, z, yaw, heading, markers, t);
+      this.last = { x, z, yaw, heading, markers: markers.length, expanded: true };
+      return;
+    }
     const half = size / 2;
     const ppm = half / this.viewRadius; // 屏幕 CSS 像素 / 米
 
@@ -395,6 +410,127 @@ export class Minimap {
     ctx.stroke();
     ctx.restore();
 
-    this.last = { x, z, yaw, heading, markers: markers.length };
+    this.last = { x, z, yaw, heading, markers: markers.length, expanded: false };
+  }
+
+  /** 全图总览：整张童话世界北朝上平铺，人物箭头 / 视野扇形 / 任务标记按真实坐标标注 */
+  _drawOverview(ctx, size, x, z, yaw, heading, markers, t) {
+    const half = size / 2;
+    const k = size / S;      // 静态图像素 → 屏幕 CSS 像素
+    const ppm = PPM * k;     // 屏幕 CSS 像素 / 米
+    const wx = (v) => half + v * ppm;
+    const wz = (v) => half + v * ppm;
+
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    ctx.clearRect(0, 0, size, size);
+
+    // 圆角裁剪
+    ctx.save();
+    const r = size * 0.12;
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(0, 0, size, size, r);
+    else {
+      ctx.moveTo(r, 0);
+      ctx.arcTo(size, 0, size, size, r);
+      ctx.arcTo(size, size, 0, size, r);
+      ctx.arcTo(0, size, 0, 0, r);
+      ctx.arcTo(0, 0, size, 0, r);
+      ctx.closePath();
+    }
+    ctx.clip();
+
+    // 整张静态地图（覆盖 ±48 米，北朝上，不随镜头旋转）
+    ctx.fillStyle = '#74b563';
+    ctx.fillRect(0, 0, size, size);
+    ctx.drawImage(this._static, 0, 0, S, S, 0, 0, size, size);
+
+    const px = wx(x);
+    const py = wz(z);
+
+    // 视野扇形（按镜头朝向，绕人物旋转）
+    const fov = 0.58;
+    const coneR = size * 0.3;
+    const grad = ctx.createRadialGradient(px, py, 1, px, py, coneR);
+    grad.addColorStop(0, 'rgba(255,255,255,0.5)');
+    grad.addColorStop(0.5, 'rgba(255,255,255,0.18)');
+    grad.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.save();
+    ctx.translate(px, py);
+    ctx.rotate(-yaw);
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.arc(0, 0, coneR, -Math.PI / 2 - fov, -Math.PI / 2 + fov);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    // 任务 / 引导目标标记（贴在世界圆盘边缘内）
+    const lim = WORLD_RADIUS - 1.2;
+    for (const m of markers) {
+      let mx = m.x;
+      let mz = m.z;
+      const len = Math.hypot(mx, mz);
+      if (len > lim) { mx = (mx / len) * lim; mz = (mz / len) * lim; }
+      const pulse = 0.5 + 0.5 * Math.sin(t * 4.2);
+      ctx.save();
+      ctx.translate(wx(mx), wz(mz));
+      ctx.beginPath();
+      ctx.arc(0, 0, 5.5 + pulse * 3.2, 0, TAU);
+      ctx.fillStyle = m.color || 'rgba(255, 190, 60, 0.35)';
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(0, 0, 3.4, 0, TAU);
+      ctx.fillStyle = m.core || '#ffc93d';
+      ctx.fill();
+      ctx.lineWidth = 1.4;
+      ctx.strokeStyle = '#ffffff';
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 人物当前位置箭头（朝向按世界坐标）
+    ctx.save();
+    ctx.translate(px, py);
+    ctx.rotate(Math.PI - heading);
+    const s = Math.max(5.5, size * 0.045);
+    ctx.beginPath();
+    ctx.arc(0, 0, s * 1.5, 0, TAU);
+    ctx.fillStyle = 'rgba(255,255,255,0.4)';
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(0, -s * 1.3);
+    ctx.lineTo(s * 0.98, s * 0.95);
+    ctx.lineTo(0, s * 0.42);
+    ctx.lineTo(-s * 0.98, s * 0.95);
+    ctx.closePath();
+    ctx.fillStyle = '#ff8a2b';
+    ctx.fill();
+    ctx.lineWidth = 1.6;
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = '#ffffff';
+    ctx.stroke();
+    ctx.restore();
+
+    // 指南针（全图北朝上，固定在顶部）
+    const nx = half;
+    const ny = 13;
+    ctx.beginPath();
+    ctx.arc(nx, ny, 7.6, 0, TAU);
+    ctx.fillStyle = 'rgba(40, 50, 78, 0.82)';
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 9px "Segoe UI", Arial, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('N', nx, ny + 0.5);
+
+    // 内描边
+    ctx.beginPath();
+    ctx.arc(half, half, half - 1, 0, TAU);
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = 'rgba(255,255,255,0.55)';
+    ctx.stroke();
+    ctx.restore();
   }
 }

@@ -34,6 +34,7 @@ const browser = await chromium.launch({
 });
 const ctx = await browser.newContext({ viewport: { width: 1280, height: 760 }, deviceScaleFactor: 1 });
 const page = await ctx.newPage();
+page.setDefaultNavigationTimeout(120000);
 const errors = [];
 page.on('pageerror', (e) => errors.push(e.message));
 page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
@@ -66,7 +67,7 @@ async function settleOrbit(timeoutMs = 8000) {
     const ok = await page.evaluate(() => {
       const F = window.__fairy;
       const p = F.avatar.position, c = F.camera.position;
-      const dx = c.x - p.x * 0.88, dz = c.z - p.z * 0.88;
+      const dx = c.x - p.x, dz = c.z - p.z;
       const eh = Math.cos(F.camPitch) * F.camRadius, ey = Math.sin(F.camPitch) * F.camRadius;
       return Math.abs(Math.hypot(dx, dz) - eh) < 0.25 && Math.abs(c.y - ey) < 0.25 && Math.abs(Math.atan2(dx, dz) - F.camYaw) < 0.03;
     });
@@ -79,7 +80,7 @@ async function settleOrbit(timeoutMs = 8000) {
 const readOrbit = () => page.evaluate(() => {
   const F = window.__fairy;
   const p = F.avatar.position, c = F.camera.position;
-  const dx = c.x - p.x * 0.88, dz = c.z - p.z * 0.88;
+  const dx = c.x - p.x, dz = c.z - p.z;
   return {
     yaw: F.camYaw, yawT: F.camYawTarget, pitch: F.camPitch, pitchT: F.camPitchTarget,
     camX: c.x, camY: c.y, camZ: c.z, px: p.x, pz: p.z,
@@ -309,7 +310,7 @@ for (let i = 0; i < 40; i++) {
   await wait(200);
   const ok = await page.evaluate(() => {
     const F = window.__fairy; const c = F.camera.position; const p = F.avatar.position;
-    return Math.abs(c.x - (p.x * 0.88 - 12.8)) < 0.4 && Math.abs(F.camYaw + Math.PI / 2) < 0.02;
+    return Math.abs(c.x - (p.x - 12.8)) < 0.4 && Math.abs(F.camYaw + Math.PI / 2) < 0.02;
   });
   if (ok) break;
 }
@@ -362,6 +363,7 @@ check('P2-8', '小地图与单词卡等 HUD 不重叠（桌面 1280×760）', !o
 // ============================================================ P2-9 手机竖屏布局：小地图可见且不与单词卡重叠；触摸上下滑动可俯仰
 const mctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
 const mpage = await mctx.newPage();
+mpage.setDefaultNavigationTimeout(120000);
 const merr = [];
 mpage.on('pageerror', (e) => merr.push(e.message));
 await mpage.goto(URL_BASE, { waitUntil: 'load' });
@@ -543,6 +545,145 @@ if (tapRes2) {
 } else {
   check('P2-14', '右侧点物品时手指轻微抖动（约 9px）仍算点击：正常发音、不转视角', false, '右侧区域没有可点击物品');
 }
+
+// ============================================================ P2-15 右侧视角把手常驻显示，拖动时高亮（U2）
+await page.evaluate(() => { window.__fairy.ui.hideWord(); const F = window.__fairy; F.setCamView(0, F.camPitchBase); });
+await settleCam();
+await wait(300);
+const handle0 = await page.evaluate(() => {
+  const el = document.getElementById('camHandle');
+  if (!el) return null;
+  const cs = getComputedStyle(el);
+  return { op: Number(cs.opacity), pe: cs.pointerEvents, w: el.getBoundingClientRect().width };
+});
+await page.mouse.move(1150, 300);
+await page.mouse.down();
+await page.mouse.move(1110, 300, { steps: 3 });
+await wait(120);
+const dragging = await page.evaluate(() => ({ cls: document.body.classList.contains('cam-dragging'), hintHidden: document.getElementById('camHint').classList.contains('hidden'), stored: localStorage.getItem('fairy-word-land-cam-hint') }));
+await page.mouse.up();
+await wait(150);
+const afterDrag = await page.evaluate(() => ({ cls: document.body.classList.contains('cam-dragging'), yaw: window.__fairy.camYaw }));
+check('P2-15', '右侧视角把手常驻显示且不拦截点击；拖动视角时高亮（cam-dragging），松手取消', !!handle0 && handle0.op > 0.3 && handle0.pe === 'none' && dragging.cls && afterDrag.cls === false && Math.abs(afterDrag.yaw) > 0.05, JSON.stringify({ handle: handle0, dragging, after: afterDrag }));
+check('P2-15', '首次拖动后视角提示自动收起并记住（localStorage），不再反复弹出', dragging.hintHidden && dragging.stored === '1', JSON.stringify({ hintHidden: dragging.hintHidden, stored: dragging.stored }));
+
+// ============================================================ P2-16 双指捏合缩放（U3）
+await page.evaluate(() => { window.__fairy.setCamView(0, window.__fairy.camPitchBase); window.__fairy.setCamZoom(1); });
+await settleCam();
+const zoomBefore = await page.evaluate(() => window.__fairy.camZoom);
+const pinchRes = await page.evaluate(async () => {
+  const canvas = document.getElementById('scene');
+  const fire = (type, id, x, y) => canvas.dispatchEvent(new PointerEvent(type, { pointerId: id, pointerType: 'touch', isPrimary: id === 41, clientX: x, clientY: y, bubbles: true, cancelable: true }));
+  const move = (id, x, y) => window.dispatchEvent(new PointerEvent('pointermove', { pointerId: id, pointerType: 'touch', isPrimary: id === 41, clientX: x, clientY: y, bubbles: true }));
+  fire('pointerdown', 41, 860, 420);
+  fire('pointerdown', 42, 960, 420);
+  const pinching = !!window.__fairy.pinch;
+  move(42, 1060, 420);
+  move(42, 1160, 420);
+  const target = window.__fairy.camZoomTarget;
+  window.dispatchEvent(new PointerEvent('pointerup', { pointerId: 42, pointerType: 'touch', clientX: 1160, clientY: 420, bubbles: true }));
+  window.dispatchEvent(new PointerEvent('pointerup', { pointerId: 41, pointerType: 'touch', clientX: 860, clientY: 420, bubbles: true }));
+  return { pinching, target, pinchAfter: !!window.__fairy.pinch };
+});
+for (let i = 0; i < 60; i++) {
+  await wait(200);
+  const ok = await page.evaluate(() => {
+    const F = window.__fairy; const p = F.avatar.position, c = F.camera.position;
+    return Math.abs(F.camZoom - F.camZoomTarget) < 0.005 && Math.abs(Math.hypot(c.x - p.x, c.y, c.z - p.z) - F.camRadius * F.camZoom) < 0.3;
+  });
+  if (ok) break;
+}
+const zoomAfter = await page.evaluate(() => {
+  const F = window.__fairy; const p = F.avatar.position, c = F.camera.position;
+  return { zoom: F.camZoom, dist: Math.hypot(c.x - p.x, c.y, c.z - p.z), radius: F.camRadius };
+});
+check('P2-16', '双指张开可放大视角（捏合缩放）：两指距离变大 → 镜头拉远，实际距离随之变化', pinchRes.pinching && pinchRes.target > 1.3 && !pinchRes.pinchAfter && Math.abs(zoomAfter.zoom - pinchRes.target) < 0.02 && Math.abs(zoomAfter.dist - zoomAfter.radius * zoomAfter.zoom) < 0.4, JSON.stringify({ before: zoomBefore, target: pinchRes.target, after: zoomAfter }));
+
+// 缩放后回正按钮可恢复默认远近
+await page.click('#btnCamReset');
+for (let i = 0; i < 30; i++) { await wait(150); const ok = await page.evaluate(() => Math.abs(window.__fairy.camZoom - 1) < 0.02); if (ok) break; }
+const zoomReset = await page.evaluate(() => window.__fairy.camZoom);
+check('P2-16', '点“回正”同时恢复默认缩放（镜头远近回到 1.0）', Math.abs(zoomReset - 1) < 0.02, `zoom=${zoomReset}`);
+
+// ============================================================ P2-17 小地图点击展开全图总览 / 再点收起（U4）
+await page.evaluate(() => { const a = window.__fairy.avatar; a.setPosition(0, 8.6); a.heading = Math.PI; a.targetHeading = Math.PI; });
+await wait(500);
+const mm0 = await page.evaluate(() => { const r = document.getElementById('minimap').getBoundingClientRect(); return { w: r.width, expanded: window.__fairy.minimap.expanded }; });
+await page.click('#minimap');
+for (let i = 0; i < 20; i++) {
+  await wait(200);
+  const drawn = await page.evaluate(() => window.__fairy.minimap.last.expanded === true);
+  if (drawn) break;
+}
+await wait(200);
+const mm1 = await page.evaluate(() => {
+  const r = document.getElementById('minimap').getBoundingClientRect();
+  return { w: r.width, expanded: window.__fairy.minimap.expanded, wrap: document.querySelector('.minimap-wrap').classList.contains('expanded'), last: { ...window.__fairy.minimap.last } };
+});
+await shot('85-p2-minimap-expanded');
+await page.click('#minimap');
+await wait(700);
+const mm2 = await page.evaluate(() => { const r = document.getElementById('minimap').getBoundingClientRect(); return { w: r.width, expanded: window.__fairy.minimap.expanded, wrap: document.querySelector('.minimap-wrap').classList.contains('expanded') }; });
+check('P2-17', '单击小地图展开全图总览（放大显示整张世界地图、北朝上），再点收起', !mm0.expanded && mm1.expanded && mm1.wrap && mm1.last.expanded && mm1.w > mm0.w + 40 && mm1.w === mm1.w && !mm2.expanded && !mm2.wrap && Math.abs(mm2.w - mm0.w) < 2, JSON.stringify({ w0: mm0.w, w1: mm1.w, w2: mm2.w, expanded: [mm0.expanded, mm1.expanded, mm2.expanded] }));
+
+// ============================================================ P2-18 低仰角相机避障：不进入树冠/房屋内部（B6）
+const blockSpot = await page.evaluate(() => {
+  const F = window.__fairy;
+  const R = F.camRadius, pitch = 0.26;
+  const cosP = Math.cos(pitch);
+  for (const b of F.camBlockers) {
+    if (b.r < 1.3) continue;
+    const px = b.x, pz = b.z - cosP * R * 0.92;
+    if (Math.hypot(px, pz) > 40 || !F.nav.isWalkable(px, pz)) continue;
+    // 相机初始落点应位于该障碍物内部，且附近没有别的高大障碍物干扰
+    const camZ = pz + cosP * R;
+    const inside = Math.hypot(b.x - px, camZ - b.z) < b.r - 0.2;
+    if (!inside) continue;
+    return { px, pz, b, camZ };
+  }
+  return null;
+});
+if (blockSpot) {
+  await page.evaluate(({ px, pz }) => {
+    const F = window.__fairy;
+    F.avatar.setPosition(px, pz);
+    F.avatar.heading = Math.PI; F.avatar.targetHeading = Math.PI;
+    F.setCamView(0, 0.26);
+  }, blockSpot);
+  await settleCam();
+  for (let i = 0; i < 50; i++) {
+    await wait(200);
+    const ok = await page.evaluate(() => {
+      const F = window.__fairy; const p = F.avatar.position, c = F.camera.position;
+      const ex = p.x + Math.sin(F.camYaw) * Math.cos(F.camPitch) * F.camDist;
+      const ez = p.z + Math.cos(F.camYaw) * Math.cos(F.camPitch) * F.camDist;
+      const ey = Math.sin(F.camPitch) * F.camDist;
+      return Math.hypot(c.x - ex, c.y - ey, c.z - ez) < 0.25;
+    });
+    if (ok) break;
+  }
+  await wait(600);
+  const camBlock = await page.evaluate(() => {
+    const F = window.__fairy;
+    const c = F.camera.position, p = F.avatar.position;
+    let insideAny = 0;
+    let minMargin = Infinity;
+    for (const b of F.camBlockers) {
+      if (c.y > b.top + 0.35) continue;
+      const m = Math.hypot(c.x - b.x, c.z - b.z) - b.r;
+      if (m < minMargin) minMargin = m;
+      if (m < -0.05) insideAny++;
+    }
+    return { insideAny, minMargin, camDist: F.camDist, radius: F.camRadius, zoom: F.camZoom, cam: [c.x, c.y, c.z], pos: [p.x, p.z], top: F.camBlockers.length };
+  });
+  check('P2-18', '低仰角时相机遇到树冠/房屋会自动拉近避障（相机点不落入高大障碍物内部）', camBlock.insideAny === 0 && camBlock.camDist < camBlock.radius * camBlock.zoom - 0.5 && camBlock.minMargin > -0.05, JSON.stringify({ inside: camBlock.insideAny, minMargin: +camBlock.minMargin.toFixed(2), camDist: +camBlock.camDist.toFixed(2), radius: +camBlock.radius.toFixed(2), blockers: camBlock.top }));
+} else {
+  check('P2-18', '低仰角时相机遇到树冠/房屋会自动拉近避障（相机点不落入高大障碍物内部）', false, '未找到合适的高大障碍物测试点');
+}
+// 复位
+await page.evaluate(() => { const F = window.__fairy; F.avatar.setPosition(0, 8.6); F.setCamView(0, F.camPitchBase); F.setCamZoom(1); });
+await settleCam();
+await wait(500);
 
 // ============================================================ 汇总
 console.log('\n==== 汇总 ====');

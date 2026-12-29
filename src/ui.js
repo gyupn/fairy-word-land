@@ -112,6 +112,11 @@ export class UI {
     $('qbRepeat').addEventListener('click', () => this.h.repeatQuest());
     $('qbClose').addEventListener('click', () => this.h.closeQuest());
     $('btnQuest').addEventListener('click', () => this.h.toggleQuest());
+    // 复习卡（听音选图）
+    $('btnReview').addEventListener('click', () => this.h.startReview());
+    $('btnReviewFromBook').addEventListener('click', () => { this.closeSheet('collection'); this.h.startReview(); });
+    $('btnRvRepeat').addEventListener('click', () => this.h.repeatReview());
+    $('btnRvClose').addEventListener('click', () => this.h.closeReview());
     $('qdAgain').addEventListener('click', () => this.h.questAgain());
     $('qdClose').addEventListener('click', () => this.h.closeQuestDone());
     $('tutSkip').addEventListener('click', () => this.h.skipTutorial());
@@ -392,6 +397,61 @@ export class UI {
     if (this._questBarOn) $('questBar').classList.remove('temp-hide');
   }
 
+  // ------------------------------------------------------------ 复习卡（听音选图）
+  showReviewCard({ index, total, options, onPick }) {
+    this.hideWord();
+    this.hideDialogue();
+    $('rvProgress').textContent = `${index + 1} / ${total}`;
+    $('rvTip').textContent = '听声音，点出正确的图片';
+    const box = $('rvOptions');
+    box.innerHTML = '';
+    options.forEach((o, i) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'rv-opt';
+      b.dataset.i = String(i);
+      b.innerHTML = `<span class="rv-emoji">${o.emoji}</span><span class="rv-word">${o.word}</span>`;
+      b.addEventListener('click', () => onPick(i));
+      box.appendChild(b);
+    });
+    const card = $('reviewCard');
+    card.classList.remove('show');
+    void card.offsetWidth; // 重新触发弹出动画
+    card.classList.add('show');
+    document.body.classList.add('rv-open');
+    this.ringReviewSpeaker();
+  }
+
+  /** 标记复习选项：'right' 正确高亮；'wrong' 抖动并禁用该选项 */
+  markReviewOption(i, state) {
+    const btn = document.querySelector(`#rvOptions .rv-opt[data-i="${i}"]`);
+    if (!btn) return;
+    if (state === 'right') {
+      btn.classList.remove('wrong');
+      btn.classList.add('right');
+      btn.disabled = true;
+    } else {
+      btn.classList.remove('wrong');
+      void btn.offsetWidth;
+      btn.classList.add('wrong');
+      btn.disabled = true;
+    }
+  }
+
+  hideReviewCard() {
+    const card = $('reviewCard');
+    if (card) card.classList.remove('show');
+    document.body.classList.remove('rv-open');
+  }
+
+  ringReviewSpeaker() {
+    const btn = $('btnRvRepeat');
+    if (!btn) return;
+    btn.classList.remove('ringing');
+    void btn.offsetWidth;
+    btn.classList.add('ringing');
+  }
+
   /** 显示人物对话卡（双击人物触发） */
   showDialogue(d) {
     this.hideWord();
@@ -433,7 +493,7 @@ export class UI {
   }
 
   /** 问答：宝宝选了回答后，展示"你 + 人物回应"的对话记录 */
-  showQuizAnswer({ option, reply, npc, npcZh, emoji }) {
+  showQuizAnswer({ option, reply, npc, npcZh, emoji, key }) {
     const card = $('dialogue');
     card.classList.add('answered');
     const ex = $('dlgExchange');
@@ -445,7 +505,8 @@ export class UI {
       this._lastDialogue.tts = reply.en;
       this._lastDialogue.en = reply.en;
       this._lastDialogue.zh = reply.zh;
-      this._lastDialogue.key = reply.key;
+      // 回放用问答回应音频（quiz/<npc>-r<i>.mp3）；不再依赖不存在的 reply.key（B9）
+      this._lastDialogue.key = key || reply.key || null;
       this._lastDialogue.quiz = false;
       this._lastDialogue.answered = true;
       this._lastDialogue.npc = npc;
@@ -794,6 +855,9 @@ export class UI {
     const rev = data.review.length
       ? data.review.map((w) => `<li><span class="e">${w.emoji}</span><span class="w">${w.word}</span><span class="tag">${w.reason}</span></li>`).join('')
       : '<p class="rp-empty">太棒了，暂时没有需要复习的单词</p>';
+    const weak = (data.weak || []).length
+      ? data.weak.map((w) => `<li><span class="e">${w.emoji}</span><span class="w">${w.word}</span><span class="tag">错 ${w.wrong} 次</span></li>`).join('')
+      : '<p class="rp-empty">暂时没有错词，真棒！</p>';
     box.innerHTML = `
       <div class="rp-head">
         <span class="rp-title">📊 学习报告</span>
@@ -809,13 +873,14 @@ export class UI {
       <div class="rp-lists">
         <div class="rp-list"><h4>🔥 最常点读</h4><ul>${top}</ul></div>
         <div class="rp-list"><h4>📌 建议复习</h4><ul>${rev}</ul></div>
+        <div class="rp-list rp-weak"><h4>🧩 错词本（需要多练）</h4><ul>${weak}</ul></div>
       </div>`;
   }
 
   /** 绘制可分享的学习报告图片（返回 canvas） */
   buildReportCanvas(data) {
     const W = 640;
-    const H = 880;
+    const H = 1100; // 增加“错词本”一栏
     const c = document.createElement('canvas');
     c.width = W;
     c.height = H;
@@ -905,39 +970,41 @@ export class UI {
       ctx.fillText(d.label, x, y + 24);
     });
 
-    // 两个列表
+    // 列表：最常点读 / 建议复习 / 错词本
     const listY = 570;
     const lw = (W - pad * 2 - 32 - 14) / 2;
-    const drawList = (x, title, rows, color) => {
+    const drawList = (x, y, w, h, title, rows, color, emptyText) => {
       ctx.fillStyle = '#fffdf7';
-      rr(x, listY, lw, 236, 22);
+      rr(x, y, w, h, 22);
       ctx.fill();
       ctx.textAlign = 'left';
       ctx.fillStyle = color;
       ctx.font = `900 19px ${F}`;
-      ctx.fillText(title, x + 18, listY + 36);
+      ctx.fillText(title, x + 18, y + 36);
       ctx.font = `700 17px ${F}`;
       if (!rows.length) {
         ctx.fillStyle = '#9a93b5';
-        ctx.fillText('暂无记录', x + 18, listY + 72);
+        ctx.fillText(emptyText || '暂无记录', x + 18, y + 72);
       }
       rows.slice(0, 5).forEach((r, i) => {
-        const yy = listY + 72 + i * 32;
+        const yy = y + 72 + i * 32;
         ctx.fillStyle = '#4a3f7a';
         ctx.fillText(`${r.emoji}  ${r.word}`, x + 18, yy);
         ctx.fillStyle = '#9a93b5';
         ctx.textAlign = 'right';
-        ctx.fillText(r.tag, x + lw - 16, yy);
+        ctx.fillText(r.tag, x + w - 16, yy);
         ctx.textAlign = 'left';
       });
     };
-    drawList(pad + 16, '🔥 最常点读', data.topWords.map((w) => ({ emoji: w.emoji, word: w.word, tag: `${w.count} 次` })), '#ff7a45');
-    drawList(pad + 16 + lw + 14, '📌 建议复习', data.review.map((w) => ({ emoji: w.emoji, word: w.word, tag: w.reason })), '#4a90e2');
+    drawList(pad + 16, listY, lw, 236, '🔥 最常点读', data.topWords.map((w) => ({ emoji: w.emoji, word: w.word, tag: `${w.count} 次` })), '#ff7a45');
+    drawList(pad + 16 + lw + 14, listY, lw, 236, '📌 建议复习', data.review.map((w) => ({ emoji: w.emoji, word: w.word, tag: w.reason })), '#4a90e2');
+    drawList(pad + 16, listY + 250, W - pad * 2 - 32, 206, '🧩 错词本（需要多练）',
+      (data.weak || []).map((w) => ({ emoji: w.emoji, word: w.word, tag: `错 ${w.wrong} 次` })), '#e0699a', '暂时没有错词，真棒！');
 
     ctx.textAlign = 'center';
     ctx.fillStyle = '#9a93b5';
     ctx.font = `700 15px ${F}`;
-    ctx.fillText('点物品说英语 · 双击人物聊聊天 · 听音找物复习', W / 2, H - 46);
+    ctx.fillText('点物品说英语 · 双击人物聊聊天 · 听音找物复习', W / 2, H - 40);
     return c;
   }
 
