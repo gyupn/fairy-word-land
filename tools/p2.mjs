@@ -315,24 +315,32 @@ for (let i = 0; i < 40; i++) {
   if (ok) break;
 }
 const p0 = await page.evaluate(() => ({ x: window.__fairy.avatar.position.x, z: window.__fairy.avatar.position.z, yaw: window.__fairy.camYaw }));
-const spot = await page.evaluate(() => {
+const candidates = await page.evaluate(() => {
   const w = innerWidth, h = innerHeight;
+  const out = [];
   for (const [fx, fy] of [[0.2, 0.72], [0.16, 0.78], [0.12, 0.68], [0.24, 0.82], [0.1, 0.86], [0.3, 0.9], [0.36, 0.66], [0.06, 0.62]]) {
     const x = Math.round(w * fx), y = Math.round(h * fy);
     const el = document.elementFromPoint(x, y);
     const onUi = el && el.closest && el.closest('button, .sheet, .quest-bar, .tutorial, .dialogue, .word-card, #joystick, .minimap');
-    if (!onUi && !window.__fairy.hitTestAt(x, y)) return { x, y };
+    if (!onUi && !window.__fairy.hitTestAt(x, y)) out.push({ x, y });
   }
-  return null;
+  return out;
 });
-await page.mouse.move(spot.x, spot.y);
-await page.mouse.down();
-await page.mouse.move(spot.x, spot.y - 30, { steps: 2 });
-await page.mouse.move(spot.x, spot.y - 58, { steps: 2 });
-await wait(1000);
-const joyState = await page.evaluate(() => ({ floating: document.getElementById('joystick').classList.contains('floating') }));
-await page.mouse.up();
-await wait(250);
+let joyState = { floating: false };
+let spot = null;
+for (const c of candidates) {
+  await page.mouse.move(c.x, c.y);
+  await page.mouse.down();
+  await page.mouse.move(c.x, c.y - 30, { steps: 2 });
+  await page.mouse.move(c.x, c.y - 58, { steps: 2 });
+  await wait(900);
+  joyState = await page.evaluate(() => ({ floating: document.getElementById('joystick').classList.contains('floating') }));
+  if (joyState.floating) { spot = c; break; }
+  await page.mouse.up();
+  await wait(300);
+}
+if (!joyState.floating) await page.mouse.up();
+await wait(300);
 const p1 = await page.evaluate(() => ({ x: window.__fairy.avatar.position.x, z: window.__fairy.avatar.position.z }));
 const dx = p1.x - p0.x, dz = p1.z - p0.z;
 check('P2-6', '视角旋转后摇杆方向随镜头（镜头朝东时摇杆向上 = 向东走）', joyState.floating && dx > 0.8 && dx > Math.abs(dz) * 2, JSON.stringify({ yaw: +p0.yaw.toFixed(2), dx: +dx.toFixed(2), dz: +dz.toFixed(2), floating: joyState.floating }));
@@ -532,16 +540,21 @@ for (const w of ['shop', 'slide', 'fountain', 'house', 'tent', 'sandcastle', 'ap
   if (tapRes2) break;
 }
 if (tapRes2) {
-  const hitInfo = await page.evaluate(([x, y]) => ({ hit: window.__fairy.hitTestAt(x, y) }), [tapRes2.x, tapRes2.y]);
-  const t0 = Date.now();
-  await page.mouse.move(tapRes2.x, tapRes2.y);
-  await page.mouse.down();
-  await page.mouse.move(tapRes2.x + 8, tapRes2.y - 5);
-  await page.mouse.up();
-  const dur = Date.now() - t0;
+  const jit0 = await page.evaluate(([x, y]) => {
+    const F = window.__fairy;
+    const canvas = document.getElementById('scene');
+    const hit = F.hitTestAt(x, y);
+    const ev = (type, el, px, py) => el.dispatchEvent(new PointerEvent(type, { pointerId: 1, pointerType: 'mouse', isPrimary: true, clientX: px, clientY: py, bubbles: true, cancelable: true }));
+    ev('pointerdown', canvas, x, y);
+    ev('pointermove', window, x + 5, y - 3);
+    ev('pointermove', window, x + 8, y - 5); // 手抖约 9px（在物品上起手的 20px 容差内）
+    ev('pointerup', canvas, x + 8, y - 5);
+    ev('pointerup', window, x + 8, y - 5);
+    return { hit };
+  }, [tapRes2.x, tapRes2.y]);
   await wait(500);
   const jit = await page.evaluate((w) => ({ after: window.__fairy.stats.wordTaps[w] || 0, card: document.getElementById('wordCard').classList.contains('show'), yaw: window.__fairy.camYaw, pitch: window.__fairy.camPitch }), tapRes2.word);
-  check('P2-14', '右侧点物品时手指轻微抖动（约 9px）仍算点击：正常发音、不转视角', jit.after > tapRes2.before && jit.card && Math.abs(jit.yaw - tapRes2.yaw) < 0.01 && Math.abs(jit.pitch - tapRes2.pitch) < 0.01, JSON.stringify({ word: tapRes2.word, before: tapRes2.before, after: jit.after, yaw: +jit.yaw.toFixed(3), pitch: +jit.pitch.toFixed(3), dur, hit: hitInfo.hit }));
+  check('P2-14', '右侧点物品时手指轻微抖动（约 9px）仍算点击：正常发音、不转视角', jit.after > tapRes2.before && jit.card && Math.abs(jit.yaw - tapRes2.yaw) < 0.01 && Math.abs(jit.pitch - tapRes2.pitch) < 0.01, JSON.stringify({ word: tapRes2.word, before: tapRes2.before, after: jit.after, yaw: +jit.yaw.toFixed(3), pitch: +jit.pitch.toFixed(3), hit: jit0.hit }));
 } else {
   check('P2-14', '右侧点物品时手指轻微抖动（约 9px）仍算点击：正常发音、不转视角', false, '右侧区域没有可点击物品');
 }

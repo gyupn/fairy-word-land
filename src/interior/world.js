@@ -143,7 +143,7 @@ export function buildInteriorWorld(layout) {
   scene.add(holderRoot);
 
   // ---------------------------------------------------------- 入户门传送门标记（地面光圈 + 🚪 精灵）
-  const portal = { id: 'home_exit', scene: 'town', word: 'home_exit', x: d.x, z: d.z - 0.35, radius: 1.15, prompt: '出门', icon: '🚪' };
+  const portal = { id: 'home_exit', scene: 'town', word: 'home_exit', x: d.x, z: d.z - 0.35, radius: 1.0, prompt: '出门', icon: '🚪' };
   const markRing = new THREE.Mesh(
     geo('portalRing', () => new THREE.RingGeometry(0.62, 0.86, 40)),
     new THREE.MeshBasicMaterial({ color: 0xffd166, transparent: true, opacity: 0.75, depthWrite: false, side: THREE.DoubleSide })

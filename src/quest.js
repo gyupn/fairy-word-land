@@ -216,11 +216,21 @@ export class Quest {
   }
 
   _ask() {
-    const word = this.queue[this.index];
+    let word = this.queue[this.index];
     this.targetWord = word;
     this.wrong = 0;
     this.locked = false;
     this.targetItem = this._pickTarget(word);
+    if (!this.targetItem) {
+      // 当前场景没有这个词（例如室内开的任务出门后）：换一个当前场景存在的词继续本轮
+      const cand = this._pickWords(1)[0];
+      if (cand) {
+        word = cand;
+        this.targetWord = cand;
+        this.queue[this.index] = cand;
+        this.targetItem = this._pickTarget(cand);
+      }
+    }
     this._ringT = 0;
     const dots = this.queue.map((_, i) => (i < this.index ? 'done' : i === this.index ? 'now' : ''));
     this.d.ui.updateQuestBar({ sub: '听一听，找到它！', dots });

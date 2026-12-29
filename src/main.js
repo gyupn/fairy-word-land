@@ -278,7 +278,8 @@ function prepareWorldItems(w) {
   // 相机避障用的遮挡物：室外是树冠/房屋，室内是衣柜/冰箱等高家具
   w.blockers = w.items
     .filter((it) => it.data.word !== 'water' && it.data.kind !== 'npc'
-      && it.topY >= (interior ? 1.3 : 2.3) && it.radius >= (interior ? 0.45 : 0.6))
+      && it.topY >= (interior ? 1.3 : 2.3) && it.radius >= (interior ? 0.45 : 0.6)
+      && (!interior || it.data.y === 0)) // 室内只取落地家具，排除画 / 窗 / 毛巾等挂墙小件
     .map((it) => ({ x: it.baseX, z: it.baseZ, r: Math.min(interior ? 1.5 : 3.2, Math.max(0.75, it.radius * 0.8)), top: it.topY }));
 }
 
@@ -294,9 +295,9 @@ function buildTownPortals(w) {
   return [{
     id: 'home_door', scene: 'home', word: 'house',
     x: doorX, z: doorZ, ry,
-    radius: 3.2, prompt: '进屋', icon: '🚪',
+    radius: 2.8, prompt: '进屋', icon: '🚪',
     // 出门兜底站位（正常情况下恢复到进门前的快照）
-    exit: { x: house.baseX + dx * 4.4, z: house.baseZ + dz * 4.4, heading: ry },
+    exit: { x: house.baseX + dx * 4.9, z: house.baseZ + dz * 4.9, heading: ry },
   }];
 }
 
@@ -394,6 +395,34 @@ function resetToTownWorld() {
   scene.add(avatar.root);
   applyCameraProfile(t);
   camSnap = true;
+}
+
+/** 从室内直接回到室外（重新装扮 / 返回首页等路径）：恢复到进门前的位置与视角，没有快照则回出生点 */
+function leaveInteriorToTown() {
+  if (!townWorld || world === townWorld) return;
+  const snap = outdoorSnapshot;
+  resetToTownWorld();
+  if (snap) {
+    avatar.setPosition(snap.x, snap.z);
+    avatar.heading = snap.heading;
+    avatar.targetHeading = snap.heading;
+    camYaw = snap.camYaw;
+    camYawTarget = snap.camYaw;
+    camPitch = snap.camPitch;
+    camPitchTarget = snap.camPitch;
+    camPitchTouched = snap.camPitchTouched;
+    camZoom = snap.camZoom;
+    camZoomTarget = snap.camZoom;
+    camDist = snap.camDist;
+  } else {
+    avatar.setPosition(SPAWN.x, SPAWN.z);
+    avatar.heading = Math.PI;
+    avatar.targetHeading = Math.PI;
+  }
+  camSnap = true;
+  walkPath = null;
+  velocity.x = 0;
+  velocity.z = 0;
 }
 
 /** 点击「进屋 / 出门」按钮或点门：切换场景 */
@@ -511,7 +540,8 @@ function updatePortalPrompt() {
     return;
   }
   let near = null;
-  if (!(tutorial && tutorial.active) && !(review && review.active) && !isSheetOpen()) {
+  const dialogOpen = document.body.classList.contains('dlg-open');
+  if (!(tutorial && tutorial.active) && !(review && review.active) && !isSheetOpen() && !dialogOpen) {
     let best = Infinity;
     for (const p of world.portals) {
       const d = Math.hypot(avatar.position.x - p.x, avatar.position.z - p.z);
@@ -766,6 +796,8 @@ const handlers = {
   },
   backHome() {
     audio.playBack();
+    leaveInteriorToTown();
+    goReset = true;
     state = 'home';
     ui.updateHome(learned.size);
     ui.showScreen('home');
@@ -889,9 +921,17 @@ const handlers = {
     usePortal();
   },
   resetPos() {
-    avatar.setPosition(SPAWN.x, SPAWN.z);
-    avatar.heading = Math.PI;
-    avatar.targetHeading = Math.PI;
+    if (world && world.kind === 'interior' && world.layout && world.layout.spawn) {
+      // 在屋里：回到玄关出生点
+      const sp = world.layout.spawn;
+      avatar.setPosition(sp.x, sp.z);
+      avatar.heading = sp.heading;
+      avatar.targetHeading = sp.heading;
+    } else {
+      avatar.setPosition(SPAWN.x, SPAWN.z);
+      avatar.heading = Math.PI;
+      avatar.targetHeading = Math.PI;
+    }
     walkPath = null;
     velocity.x = 0;
     velocity.z = 0;
@@ -899,6 +939,8 @@ const handlers = {
     ui.toast('已经回到起点啦！');
   },
   editAvatar() {
+    // 若在室内，先回到室外世界（并恢复到进门前的位置），再进入装扮页
+    leaveInteriorToTown();
     goReset = false;
     enterCreator();
   },
@@ -1255,8 +1297,8 @@ function bindGlobalEvents() {
 function setMinimapExpanded(v) {
   if (!minimap) return;
   v = !!v;
-  if (minimap.expanded === v) return;
-  minimap.setExpanded(v);
+  if (minimap.expanded !== v) minimap.setExpanded(v);
+  // DOM 始终同步：切换场景时 minimap.setWorld 已把 expanded 复位，不能因此跳过类名清理
   const wrap = document.querySelector('.minimap-wrap');
   if (wrap) wrap.classList.toggle('expanded', v);
   const el = document.getElementById('minimap');
@@ -1405,8 +1447,11 @@ function findNearestOnScreen(cx, cy) {
 }
 
 function handleTap(cx, cy, ts) {
+  // 场景切换过程中、复习答题中：忽略场景点击（避免误读词、误走路或打断复习语音）
+  if (transitioning) return;
+  if (review && review.active) return;
   // 靠近门时点到门附近（屏幕 85px 内）→ 进屋 / 出门
-  if (activePortal && !transitioning) {
+  if (activePortal) {
     const p = activePortal;
     tmpV.set(p.x, 1.2, p.z).project(camera);
     if (tmpV.z < 1 && tmpV.z > -1) {
@@ -1866,7 +1911,7 @@ function updateWorld(dt, t) {
   }
 
   let tvx = 0, tvz = 0;
-  const blocked = isSheetOpen();
+  const blocked = isSheetOpen() || !!(review && review.active);
   if (!blocked) {
     if (walkPath) {
       // 沿 A* 路点前进

@@ -286,27 +286,90 @@ const questPause = await (async () => {
 })();
 check('P4-9', '室外任务进行中进屋：任务暂停（保留进度、隐藏任务条与指针）；出门后自动恢复原任务（目标回到室外）', questPause.beforeQ.active && questPause.beforeQ.inTown && questPause.inHome.active && questPause.inHome.paused && questPause.inHome.barHidden && questPause.inHome.pointerHidden && questPause.backQ.active && !questPause.backQ.paused && !questPause.backQ.barHidden && questPause.backQ.inTown && questPause.backQ.word === questPause.beforeQ.word, JSON.stringify(questPause));
 
-// ============================================================ P4-10 再次进屋复用缓存场景（不重复构建）
-const second = await page.evaluate(async (p) => {
+// ============================================================ P4-10 小地图展开状态下进屋：小地图恢复局部尺寸（类名同步清理）
+await page.evaluate((p) => { window.__fairy.avatar.setPosition(p.x - 0.2, p.z + 2.0); }, portalInfo);
+await wait(700);
+await page.click('#minimap');
+for (let i = 0; i < 20; i++) { await wait(200); if (await page.evaluate(() => window.__fairy.minimap.expanded === true)) break; }
+await wait(350);
+const mmExp = await page.evaluate(() => ({ expanded: window.__fairy.minimap.expanded, wrap: document.querySelector('.minimap-wrap').classList.contains('expanded'), w: document.getElementById('minimap').getBoundingClientRect().width }));
+
+// ============================================================ P4-10b 再次进屋复用缓存场景（不重复构建）
+const second = await page.evaluate(async () => {
   const F = window.__fairy;
-  F.avatar.setPosition(p.x - 0.2, p.z + 2.0);
-  await new Promise((r) => setTimeout(r, 700));
   const t0 = performance.now();
   F.usePortal();
   for (let i = 0; i < 80; i++) {
     await new Promise((r) => setTimeout(r, 100));
     if (F.sceneId === 'home' && !F.transitioning) break;
   }
-  return { ms: Math.round(performance.now() - t0), worlds: F.interiorWorlds.size, id: F.sceneId, items: F.world.items.length };
-}, portalInfo);
+  return {
+    ms: Math.round(performance.now() - t0), worlds: F.interiorWorlds.size, id: F.sceneId, items: F.world.items.length,
+    wrap: document.querySelector('.minimap-wrap').classList.contains('expanded'), expanded: F.minimap.expanded, w: document.getElementById('minimap').getBoundingClientRect().width,
+  };
+});
 check('P4-10', '再次进屋复用已构建的室内场景（缓存复用，快速切换）', second.id === 'home' && second.worlds === 1 && second.items >= 70 && second.ms < 2500, JSON.stringify(second));
+check('P4-10', '小地图展开状态下进屋：自动收起，放大类名同步清理、恢复局部尺寸', mmExp.expanded && mmExp.wrap && mmExp.w > 180 && second.expanded === false && second.wrap === false && second.w < 150, JSON.stringify({ before: mmExp, after: { wrap: second.wrap, w: Math.round(second.w) } }));
+await wait(400);
 
-// 回室外
-await page.evaluate(() => { const F = window.__fairy; const p = F.world.portals[0]; F.avatar.setPosition(p.x, p.z - 0.9); });
+// ============================================================ P4-12 室内「回到起点」回到玄关出生点
+const rp = await page.evaluate(() => {
+  const F = window.__fairy;
+  F.avatar.setPosition(-3.0, 1.5);
+  F.handlers.resetPos();
+  const sp = F.world.layout.spawn;
+  return { sceneId: F.sceneId, pos: [F.avatar.position.x, F.avatar.position.z], spawn: [sp.x, sp.z] };
+});
+await wait(400);
+const rp2 = await page.evaluate(() => { const p = window.__fairy.avatar.position; return [p.x, p.z]; });
+check('P4-12', '室内点家长中心「回到起点」：回到玄关出生点（不会按室外坐标跑到墙边）', rp.sceneId === 'home' && Math.abs(rp2[0] - rp.spawn[0]) < 0.08 && Math.abs(rp2[1] - rp.spawn[1]) < 0.08, JSON.stringify({ spawn: rp.spawn, pos: rp2.map((v) => +v.toFixed(2)) }));
+
+// ============================================================ P4-13 室内任务答对后立刻出门：不会卡在无目标状态
+const qExit = await (async () => {
+  await page.evaluate(() => window.__fairy.quest.start());
+  await wait(600);
+  const w0 = await page.evaluate(() => { const F = window.__fairy; const it = F.quest.targetItem; const inHome = !!it && F.world.items.includes(it); F.activateItem(it); return { word: F.quest.targetWord, inHome }; });
+  // 立刻走到门口出门（不等待 1.6s 下一题定时器）
+  await page.evaluate(() => { const F = window.__fairy; const p = F.world.portals[0]; F.avatar.setPosition(p.x, p.z - 0.9); });
+  await wait(250);
+  await page.click('#portalBtn');
+  for (let i = 0; i < 60; i++) { await wait(150); if (await page.evaluate(() => window.__fairy.sceneId === 'town' && !window.__fairy.transitioning)) break; }
+  await wait(2600); // 等下一题定时器触发
+  const res = await page.evaluate(() => {
+    const F = window.__fairy;
+    const q = F.quest;
+    const it = q.targetItem;
+    const townWords = new Set(F.world.items.map((i) => i.data.word));
+    const r = { active: q.active, paused: q._paused, hasTarget: !!it, inTown: !!it && F.world.items.includes(it), word: q.targetWord, wordInTown: townWords.has(q.targetWord), barShown: !document.getElementById('questBar').classList.contains('hidden') };
+    q.stop(true);
+    return r;
+  });
+  return { w0, res };
+})();
+check('P4-13', '室内开任务答对后立刻出门：任务继续且下一题自动换成室外词（不会卡在无目标状态）', qExit.w0.inHome && qExit.res.active && !qExit.res.paused && qExit.res.hasTarget && qExit.res.inTown && qExit.res.wordInTown && qExit.res.barShown, JSON.stringify(qExit));
+await wait(500);
+
+// ============================================================ P4-14 室内「重新装扮 → 出发」：回到室外并恢复进门前位置
+const snapNow = await page.evaluate((p) => {
+  const F = window.__fairy;
+  F.avatar.setPosition(p.x - 0.2, p.z + 2.0);
+  return { x: F.avatar.position.x, z: F.avatar.position.z };
+}, portalInfo);
 await wait(700);
 await page.click('#portalBtn');
-for (let i = 0; i < 60; i++) { await wait(150); if (await page.evaluate(() => window.__fairy.sceneId === 'town' && !window.__fairy.transitioning)) break; }
-await wait(500);
+for (let i = 0; i < 60; i++) { await wait(150); if (await page.evaluate(() => window.__fairy.sceneId === 'home' && !window.__fairy.transitioning)) break; }
+await wait(400);
+const snapBeforeEdit = await page.evaluate(() => { const s = window.__fairy.outdoorSnapshot; return s ? { x: s.x, z: s.z } : null; });
+await page.evaluate(() => { window.__fairy.handlers.editAvatar(); });
+await wait(900);
+await page.evaluate(() => { window.__fairy.handlers.go(); });
+for (let i = 0; i < 60; i++) { await wait(150); if (await page.evaluate(() => window.__fairy.state === 'world' && window.__fairy.sceneId === 'town')) break; }
+await wait(700);
+const afterEdit = await page.evaluate(() => {
+  const F = window.__fairy;
+  return { state: F.state, sceneId: F.sceneId, kind: F.world.kind, pos: [F.avatar.position.x, F.avatar.position.z], inMainScene: F.avatar.root.parent === F.world.scene, snap: F.outdoorSnapshot };
+});
+check('P4-14', '室内「重新装扮 → 出发」：回到室外世界并恢复到进门前的位置（不会停在室内坐标）', afterEdit.state === 'world' && afterEdit.sceneId === 'town' && afterEdit.kind === 'outdoor' && afterEdit.inMainScene && snapBeforeEdit && Math.abs(afterEdit.pos[0] - snapBeforeEdit.x) < 0.1 && Math.abs(afterEdit.pos[1] - snapBeforeEdit.z) < 0.1 && afterEdit.snap === null, JSON.stringify({ before: snapBeforeEdit, after: afterEdit }));
 
 check('P4-11', '整个流程无页面错误', errors.length === 0, errors.slice(0, 3).join(' | '));
 
