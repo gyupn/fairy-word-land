@@ -10,7 +10,8 @@
     "start": "node build.mjs && node server.mjs",
     "test": "node tools/interact.mjs",
     "pack": "node build.mjs && python tools/pack.py",
-    "test:p2": "node tools/p2.mjs"
+    "test:p2": "node tools/p2.mjs",
+    "test:update": "node tools/update.mjs"
   },
   "keywords": [
     "kids",

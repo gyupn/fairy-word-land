@@ -43,7 +43,7 @@
 
 ### 方式一：直接打开（最简单）
 
-双击 `index.html` 即可在浏览器中运行（所有代码已打包进 `assets/app.js`，无需服务器）。
+双击 `index.html` 即可在浏览器中运行（所有代码已打包进 `assets/app.<hash>.js`、样式为 `src/style.<hash>.css`，无需服务器；文件名由 `npm run build` 按内容生成）。
 
 ### 方式二：本地服务（推荐，手机 / 平板可访问）
 
@@ -60,7 +60,7 @@ npm run pack       # 打包并生成可直接上传静态托管的上传包 fair
 手机/平板： http://192.168.x.x:8080/   （需与电脑在同一 Wi-Fi）
 ```
 
-用手机或平板浏览器打开局域网地址即可游玩。也可以把整个目录（至少包含 `index.html`、`src/style.css`、`assets/app.js`）放到任意静态托管（Nginx、对象存储、GitHub Pages 等）。
+用手机或平板浏览器打开局域网地址即可游玩。也可以把整个目录（至少包含 `index.html`、`src/style.<hash>.css`、`assets/app.<hash>.js`、`sw.js`、`version.json`、`manifest.webmanifest`、`assets/audio/`、`assets/icons/`，以及缓存配置 `_headers`）放到任意静态托管（Cloudflare Pages、Nginx、对象存储等）。
 
 ### 方式三：安装到手机桌面（PWA，离线可玩）
 
@@ -81,7 +81,7 @@ npm run serve      # 仅启动静态服务器
 npm test           # 自动化交互测试（需本机有 Edge 或 Chrome）
 ```
 
-> 修改源码后请执行 `npm run build`（或 `npm run watch`），`index.html` 加载的是打包后的 `assets/app.js`。
+> 修改源码后请执行 `npm run build`（或 `npm run watch`）：会重新打包 `assets/app.js`、生成带内容指纹的 `assets/app.<hash>.js` 与 `src/style.<hash>.css`、改写 `index.html` 引用与 `<meta name="app-version">`、生成 `version.json` 与新的 `sw.js`。
 
 ---
 
@@ -256,6 +256,21 @@ npm test           # 自动化交互测试（需本机有 Edge 或 Chrome）
 
 ---
 
+## 🔄 缓存与自动更新（每次打开都是最新版本）
+
+线上更新后手机浏览器仍显示旧版本，根因通常是 Service Worker 的缓存策略与更新检查时机，而不是 HTTP/CDN 缓存。本项目按三层处理：
+
+1. **构建产物指纹（`build.mjs`）**：`assets/app.<hash>.js`、`src/style.<hash>.css` 文件名随内容变化；`index.html` 引用最新文件名并写入 `<meta name="app-version" content="fwl-<buildId>">`；生成 `version.json`（`{ version, app, style }`）供页面比对；`sw.js` 的 `VERSION` 与缓存名同步为 `fwl-<buildId>`。
+2. **Service Worker 策略（`sw.js`）**：
+   - 页面导航（`/`、`/index.html`、`mode === 'navigate'`）**网络优先**（`fetch(req, { cache: 'no-store' })`），每次打开都取最新 HTML，断网才回退缓存；
+   - 带指纹的静态资源与音频**缓存优先**（URL 变即内容变，可安全长期缓存），不再使用 `ignoreSearch`；
+   - `/version.json` 永远走网络；
+   - 预缓存用 `cache: 'reload'` 绕过 HTTP 缓存；新 SW `skipWaiting` + `clients.claim()` 激活后删除旧缓存并向页面广播 `SW_UPDATED`。
+3. **页面侧主动检查更新（`src/main.js`）**：打开时、`visibilitychange` 回到前台、`pageshow`（bfcache 恢复）时节流调用 `registration.update()`，并用 `version.json` 交叉校验；新 SW 接管触发 `controllerchange` 时自动刷新一次（首次安装不刷新，录音中延后到录音结束再刷新）。
+4. **HTTP 缓存头（`_headers`，Cloudflare Pages）**：`/`、`/index.html` 为 `no-cache, must-revalidate`；`/sw.js`、`/version.json` 为 `no-cache, no-store, must-revalidate`；`/assets/app.*.js`、`/src/style.*.css` 为 `public, max-age=31536000, immutable`；音频 30 天、图标 7 天。
+
+> 说明：已经在手机上装过**旧版 cache-first SW** 的用户，第一次打开会由旧 SW 响应旧页面，同时浏览器检查到新 `sw.js` 并在后台完成替换；从下一次打开起即走新策略，之后每次部署都会在打开/回到前台时自动更新，无需无痕模式或清缓存。
+
 ## ✅ 自动化验证
 
 `tools/` 下提供基于 Playwright（调用本机 Edge/Chrome 无头模式）的脚本：
@@ -264,6 +279,7 @@ npm test           # 自动化交互测试（需本机有 Edge 或 Chrome）
 node tools/interact.mjs      # 交互回归：38 项断言（角色创建→行走→碰撞→点击发音→单词本→家长门禁→存档→随机对话/问答→新区域）
 node tools/p0.mjs            # P0 专项：20 项断言（3 步引导→听音找物任务→命中球拾取→音频包/回退→动态分辨率→PWA 离线）
 node tools/p1.mjs            # P1 专项：29 项断言（逐项覆盖 12 项 P1：浮动摇杆/多指/寻路/门禁/朗读状态/单词卡增强/跟读录音/对话问答/学习报告/分块合并/低模与剔除/WebGL 兜底）
+node tools/update.mjs        # 缓存更新回归：7 项断言（普通模式非无痕：首次安装→部署新版→再次打开/回到前台自动更新→旧缓存清理→版本一致）
 node tools/p2.mjs            # P2 专项：24 项断言（小地图实时位置/水平 360°/上下俯仰 15°–80°/斜向同时生效/球面轨道距离恒定/松手保持视角/右侧轻点与手抖仍点击/旋转后摇杆方向/任务标记/手机触摸俯仰/布局不重叠/视角回正按钮与双击小地图回正/单词卡收起后任务条恢复/拼读逐字母完整播放/动态分辨率 resize 后保持档位）
 node tools/shot.mjs desktop  # 桌面端全流程截图 → tools/shots/
 node tools/shot.mjs mobile   # 手机竖屏（引导、任务、触摸点击、双击对话）截图
@@ -277,6 +293,7 @@ node tools/shot.mjs tour     # 世界 11 个视角巡览 + 渲染开销统计
 - `p0.mjs`：**20/20 通过**（含 Service Worker 缓存 567 个资源、断网后重新加载并离线播放内置音频）；
 - `p1.mjs`：**29/29 通过**；
 - `p2.mjs`：**24/24 通过**（小地图、360° 水平 + 15°–80° 俯仰全方向视角、松手保持视角、手机触摸、视角回正、任务条恢复、拼读完整播放、DPR 档位保持）；
+- `update.mjs`：**7/7 通过**（持久化用户目录、普通模式：部署新版本后再次打开 / 保持页面回到前台均自动更新到最新版本，旧缓存被清理）；
 - 无页面错误；世界统计：**209 个物品 / 124 个单词 / 20 位人物 / 60 条独白 + 20 组问答 / 558 条音频**。
 
 辅助生成脚本（已随项目提供生成结果，修改内容后可重新运行）：

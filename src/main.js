@@ -1571,6 +1571,11 @@ function safeRender() {
 
 function loop(now) {
   requestAnimationFrame(loop);
+  // 待更新刷新（录音结束后补刷新）
+  if (pendingUpdateReload && !(recorder && recorder.active)) {
+    pendingUpdateReload = false;
+    reloadForUpdate();
+  }
   // 省电模式：限制约 30 帧
   if (settings.lowPower && now - lastLoopAt < 31) return;
   lastLoopAt = now;
@@ -1638,17 +1643,67 @@ function loop(now) {
   }
 }
 
-// ------------------------------------------------------------ PWA：Service Worker 与"安装到桌面"提示
+// ------------------------------------------------------------ PWA：Service Worker、版本更新与"安装到桌面"提示
 const INSTALL_TIP_KEY = 'fairy-word-land-install-tip';
 let installPrompt = null;
+// 当前页面版本（由 build.mjs 写入 index.html；开发时可为 dev）
+const APP_VERSION = (document.querySelector('meta[name="app-version"]') || {}).content || 'dev';
+let updateReloading = false;     // 正在为更新刷新页面（防重复/防循环）
+let pendingUpdateReload = false; // 正在录音时先记下，等录音结束再刷新
+let lastUpdateCheck = 0;
 
 function isStandalone() {
   return window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
 }
 
+/** 发现新版本时刷新页面（录音中则延后到录音结束，避免打断孩子跟读） */
+function reloadForUpdate() {
+  if (updateReloading) return;
+  if (recorder && recorder.active) {
+    pendingUpdateReload = true;
+    return;
+  }
+  updateReloading = true;
+  try { location.reload(); } catch (e) { updateReloading = false; }
+}
+
+/**
+ * 主动检查更新：每次打开、回到前台（visibilitychange）、从 bfcache 恢复（pageshow）时调用。
+ * 手机浏览器切回旧标签页或恢复后台 PWA 时不会发起新的导航，浏览器自己不会去查 sw.js，
+ * 这里显式调用 registration.update() 强制检查；新 SW 激活后通过 controllerchange 自动刷新。
+ */
+function checkForUpdate(force = false) {
+  if (!('serviceWorker' in navigator) || !location.protocol.startsWith('http')) return;
+  const now = Date.now();
+  if (!force && now - lastUpdateCheck < 15000) return; // 节流：15 秒内不重复检查
+  lastUpdateCheck = now;
+  navigator.serviceWorker.getRegistration().then((reg) => {
+    if (!reg) return;
+    reg.update().catch(() => {});
+  }).catch(() => {});
+  // 版本清单交叉校验：线上版本与当前页面不同但还没有 SW 接管时（例如首次访问/被清理），直接刷新拿新 HTML
+  fetch('./version.json', { cache: 'no-store' })
+    .then((r) => (r.ok ? r.json() : null))
+    .then((v) => {
+      if (!v || !v.version || v.version === APP_VERSION) return;
+      if (!navigator.serviceWorker.controller) reloadForUpdate();
+      else {
+        navigator.serviceWorker.getRegistration().then((reg) => { if (reg) reg.update().catch(() => {}); }).catch(() => {});
+      }
+    })
+    .catch(() => {});
+}
+
 function initPWA() {
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-    navigator.serviceWorker.register('./sw.js').catch(() => {});
+    // 页面加载时是否已被旧 SW 控制：首次安装（之前无控制器）不刷新，之后新版本接管才自动刷新
+    const hadController = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (hadController) reloadForUpdate();
+    });
+    navigator.serviceWorker.register('./sw.js').then(() => checkForUpdate()).catch(() => {});
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) checkForUpdate(); });
+    window.addEventListener('pageshow', (e) => { if (e.persisted) checkForUpdate(); });
   }
   window.addEventListener('beforeinstallprompt', (e) => {
     e.preventDefault();
@@ -1770,6 +1825,8 @@ function boot() {
     setCamYaw(v) { this.setCamView(v); },
     get progress() { return progress; },
     get installPrompt() { return installPrompt; },
+    get appVersion() { return APP_VERSION; },
+    checkForUpdate,
     get stats() { return stats; },
     get wordRate() { return wordRate; },
     get gateAnswer() { return gateAnswer; },

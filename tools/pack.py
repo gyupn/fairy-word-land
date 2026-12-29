@@ -16,7 +16,9 @@ os.chdir(ROOT)
 
 sw = io.open('sw.js', encoding='utf-8').read()
 precache = json.loads(re.search(r'const PRECACHE = (\[.*?\]);', sw, re.S).group(1))
-files = sorted(set([p[2:] if p.startswith('./') else p for p in precache] + ['sw.js']))
+# sw.js + 版本清单 + Cloudflare Pages 缓存头配置（如存在）一并打包
+extra = [f for f in ['sw.js', 'version.json', '_headers'] if os.path.isfile(f)]
+files = sorted(set([p[2:] if p.startswith('./') else p for p in precache] + extra))
 missing = [f for f in files if not os.path.isfile(f)]
 if missing:
     sys.exit('缺少文件：%r' % missing[:10])
