@@ -7,6 +7,8 @@ import crypto from 'node:crypto';
 
 const watch = process.argv.includes('--watch');
 const short = (buf) => crypto.createHash('sha1').update(buf).digest('hex').slice(0, 10);
+// 统一按 LF 读取文本：保证 Windows / Linux（Cloudflare 构建）算出的指纹与版本号完全一致
+const readLF = (p) => fs.readFileSync(p, 'utf8').replace(/\r\n/g, '\n');
 
 function cleanOld(dir, re, keep) {
   for (const f of fs.readdirSync(dir)) {
@@ -27,13 +29,13 @@ function buildArtifacts() {
   fs.writeFileSync(`assets/${appName}`, appJs);
   cleanOld('assets', /^app\.[0-9a-f]{10}\.js$/, appName);
 
-  const css = fs.readFileSync('src/style.css');
+  const css = Buffer.from(readLF('src/style.css'), 'utf8');
   const cssName = `style.${short(css)}.css`;
   fs.writeFileSync(`src/${cssName}`, css);
   cleanOld('src', /^style\.[0-9a-f]{10}\.css$/, cssName);
 
   const manifest = fs.readFileSync('assets/audio/manifest.json');
-  let html = fs.readFileSync('index.html', 'utf8');
+  let html = readLF('index.html');
   html = html.replace(/\.\/src\/style(?:\.[0-9a-f]{10})?\.css/g, `./src/${cssName}`);
   html = html.replace(/\.\/assets\/app(?:\.[0-9a-f]{10})?\.js/g, `./assets/${appName}`);
   html = html.replace(/<meta name="app-version"[^>]*>/, '<meta name="app-version" content="__VER__">');
@@ -41,7 +43,7 @@ function buildArtifacts() {
   const buildId = short(Buffer.concat([Buffer.from(html), appJs, css, manifest]));
   const version = 'fwl-' + buildId;
   html = html.replace('__VER__', version);
-  if (fs.readFileSync('index.html', 'utf8') !== html) fs.writeFileSync('index.html', html);
+  if (fs.readFileSync('index.html', 'utf8') !== html) fs.writeFileSync('index.html', html); // 以 LF 写回，跨平台一致
   fs.writeFileSync('version.json', JSON.stringify({ version, app: `assets/${appName}`, style: `src/${cssName}` }) + '\n');
   return { version, appName, cssName };
 }
