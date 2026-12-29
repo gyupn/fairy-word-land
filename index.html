@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="theme-color" content="#8fd8ff" />
-  <meta name="app-version" content="fwl-7ec2fac710">
+  <meta name="app-version" content="fwl-f1896d4e1f">
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="description" content="童话英语乐园：面向低龄宝宝的 3D 互动英语启蒙世界，自由行走、点击物品听英语发音、双击人物学说场景对话。" />
@@ -13,7 +13,7 @@
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="apple-touch-icon" href="./assets/icons/apple-touch-icon.png" />
   <meta name="apple-mobile-web-app-title" content="童话英语" />
-  <link rel="stylesheet" href="./src/style.ffbeb64ee3.css" />
+  <link rel="stylesheet" href="./src/style.d31af37179.css" />
 </head>
 <body>
   <div id="app">
@@ -173,6 +173,12 @@
       <!-- 视角旋转提示（首次进入世界时短暂显示） -->
       <div id="camHint" class="cam-hint hidden">↕ 右侧滑动 上下左右自由转视角</div>
 
+      <!-- 传送门按钮：靠近门时出现（进屋 / 出门） -->
+      <button id="portalBtn" class="portal-btn hidden" aria-label="进屋">
+        <span class="pb-icon" id="portalIcon">🚪</span>
+        <span class="pb-text" id="portalText">进屋</span>
+      </button>
+
       <!-- 右侧视角手势把手（常驻淡显，拖动时高亮） -->
       <div id="camHandle" class="cam-handle" aria-hidden="true"><span>↕</span></div>
 
@@ -321,12 +327,20 @@
     <!-- 提示条 -->
     <div id="toast" class="toast"></div>
 
+    <!-- 场景切换遮罩（进屋 / 出门） -->
+    <div id="sceneFade" class="scene-fade" aria-hidden="true">
+      <div class="sf-box">
+        <div class="sf-icon" id="sceneFadeIcon">🏠</div>
+        <div class="sf-text" id="sceneFadeText">进屋啦…</div>
+      </div>
+    </div>
+
     <!-- 竖屏提示（首次进入时短暂出现） -->
     <div id="rotateTip" class="rotate-tip hidden">
       <span>🔄 横屏玩，世界更宽阔哦</span>
     </div>
   </div>
 
-  <script src="./assets/app.2cc14cf6da.js"></script>
+  <script src="./assets/app.55807adbc3.js"></script>
 </body>
 </html>

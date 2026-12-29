@@ -5,6 +5,8 @@ import { Avatar } from './avatar.js';
 import { audio } from './audio.js';
 import { UI } from './ui.js';
 import { ITEMS, DIALOGUES } from './layout.js';
+import { INTERIORS, INTERIOR_ITEMS } from './interior/home.js';
+import { buildInteriorWorld } from './interior/world.js';
 import { buildPerson, DEFAULT_AVATAR, SKINS, HAIR_COLORS, HAIR_STYLES, SHIRT_COLORS, PANTS_COLORS, HATS, HAT_COLORS } from './person.js';
 import { Quest } from './quest.js';
 import { Tutorial } from './tutorial.js';
@@ -37,8 +39,8 @@ let camFov = 48;
 // 屏幕右侧滑动同时控制左右与上下视角（360° 水平 + 俯仰自由查看），松手后保持当前视角不变。
 const CAM_ROT_PER_PX = 0.0085;   // 横向：每像素拖动对应的弧度（约 740px 转一整圈 360°）
 const CAM_PITCH_PER_PX = 0.0048; // 纵向：每像素拖动对应的俯仰弧度（约 250px 从最低到最高）
-const CAM_PITCH_MIN = 0.26;      // 最低俯仰约 15°（接近平视）
-const CAM_PITCH_MAX = 1.40;      // 最高俯仰约 80°（接近俯视）
+let camPitchMin = 0.26;          // 最低俯仰约 15°（接近平视）
+let camPitchMax = 1.40;          // 最高俯仰约 80°（接近俯视）
 let camYaw = 0;
 let camYawTarget = 0;
 let camPitch = 0;        // 当前俯仰角（弧度）
@@ -52,9 +54,18 @@ let camResetOn = false;  // “视角回正”按钮当前是否处于高亮（�
 let minimap = null;
 let review = null;
 // 视角缩放 / 避障（第二批）：双指捏合缩放 + 相机落入树冠/房屋时自动拉近
-const CAM_ZOOM_MIN = 0.55;       // 最近：约 8.5 米
-const CAM_ZOOM_MAX = 1.55;       // 最远：约 24 米
-const CAM_MIN_DIST = 5.0;        // 避障拉近的最小距离
+let camZoomMin = 0.55;           // 最近：约 8.5 米
+let camZoomMax = 1.55;           // 最远：约 24 米
+let camMinDist = 5.0;            // 避障拉近的最小距离
+let camProfile = null;           // 当前场景的相机参数（室外 / 室内不同）
+let camSnap = false;             // 切换场景后下一帧相机直接到位（避免跨场景飞行）
+// 多场景：室外童话世界 town + 室内温馨小屋 home（懒构建并缓存）
+let townWorld = null;
+const interiorWorlds = new Map();
+let sceneId = 'town';
+let outdoorSnapshot = null;      // 进入室内前的室外站位/视角，出门时原样恢复
+let activePortal = null;         // 当前靠近的传送门（靠近门时显示「进屋 / 出门」按钮）
+let transitioning = false;       // 场景切换中（忽略输入，防止连点）
 let camZoom = 1;
 let camZoomTarget = 1;
 let camDist = 0;                 // 当前有效轨道半径（含缩放与避障）
@@ -117,7 +128,7 @@ const dialogueBag = new Map();
 
 // 单词表（去重）
 const wordMap = new Map();
-for (const d of ITEMS) {
+for (const d of [...ITEMS, ...INTERIOR_ITEMS]) {
   if (!wordMap.has(d.word)) {
     wordMap.set(d.word, { word: d.word, zh: d.zh, emoji: d.emoji, cat: d.cat, tts: d.tts || d.word });
   }
@@ -246,6 +257,285 @@ function buildReportData() {
   };
 }
 
+// ------------------------------------------------------------ 多场景：室内外切换 / 传送门 / 相机参数
+/** 计算物品的拾取数据（中心、半径、命中球、顶部高度）与相机遮挡物 */
+function prepareWorldItems(w) {
+  const box = new THREE.Box3();
+  const sphere = new THREE.Sphere();
+  for (const it of w.items) {
+    box.setFromObject(it.obj);
+    it.center = new THREE.Vector3();
+    box.getCenter(it.center);
+    box.getBoundingSphere(sphere);
+    it.center.y = Math.max(it.center.y, it.baseY + 0.3);
+    it.radius = Math.max(0.35, sphere.radius);
+    it.topY = box.max.y;
+    // 解析拾取用的命中球：小物品给一个下限半径，大物品限制上限避免遮挡邻近物品
+    it.hitCenter = it.center.clone();
+    it.hitRadius = clamp(it.radius * 0.82, 0.62, 2.2);
+  }
+  const interior = w.kind === 'interior';
+  // 相机避障用的遮挡物：室外是树冠/房屋，室内是衣柜/冰箱等高家具
+  w.blockers = w.items
+    .filter((it) => it.data.word !== 'water' && it.data.kind !== 'npc'
+      && it.topY >= (interior ? 1.3 : 2.3) && it.radius >= (interior ? 0.45 : 0.6))
+    .map((it) => ({ x: it.baseX, z: it.baseZ, r: Math.min(interior ? 1.5 : 3.2, Math.max(0.75, it.radius * 0.8)), top: it.topY }));
+}
+
+/** 由室外房子（house）的位置与朝向算出入户门传送门 */
+function buildTownPortals(w) {
+  const house = w.items.find((it) => it.data.word === 'house');
+  if (!house) return [];
+  const ry = house.data.ry;
+  const dx = Math.sin(ry);
+  const dz = Math.cos(ry);
+  const doorX = house.baseX + dx * 2.0;
+  const doorZ = house.baseZ + dz * 2.0;
+  return [{
+    id: 'home_door', scene: 'home', word: 'house',
+    x: doorX, z: doorZ, ry,
+    radius: 3.2, prompt: '进屋', icon: '🚪',
+    // 出门兜底站位（正常情况下恢复到进门前的快照）
+    exit: { x: house.baseX + dx * 4.4, z: house.baseZ + dz * 4.4, heading: ry },
+  }];
+}
+
+/** 室外门上的提示标记：地面光圈 + 悬浮 🚪 精灵 */
+function addTownPortalMarkers(w) {
+  const font = '"Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", "Segoe UI Symbol", sans-serif';
+  for (const p of w.portals) {
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(0.7, 0.98, 40),
+      new THREE.MeshBasicMaterial({ color: 0xffd166, transparent: true, opacity: 0.7, depthWrite: false, side: THREE.DoubleSide })
+    );
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.set(p.x, 0.06, p.z);
+    ring.renderOrder = 4;
+    w.scene.add(ring);
+    p.markerRing = ring;
+    const c = document.createElement('canvas');
+    c.width = c.height = 128;
+    const ctx = c.getContext('2d');
+    ctx.font = `92px ${font}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('🚪', 64, 68);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false }));
+    sp.scale.set(0.95, 0.95, 1);
+    sp.position.set(p.x, 2.55, p.z);
+    w.scene.add(sp);
+    p.markerSprite = sp;
+  }
+}
+
+/** 懒构建室内世界（首次进入时创建，之后缓存复用） */
+function ensureInterior(id) {
+  if (interiorWorlds.has(id)) return interiorWorlds.get(id);
+  const layout = INTERIORS[id];
+  if (!layout) return null;
+  const w = buildInteriorWorld(layout);
+  w.scene.updateMatrixWorld(true); // 先更新世界矩阵，物品中心/命中球才按真实位置计算
+  prepareWorldItems(w);
+  interiorWorlds.set(id, w);
+  return w;
+}
+
+/** 按当前场景的相机参数计算基础轨道半径与默认俯仰（室外随横竖屏变化，室内用固定参数） */
+function computeBaseCamera() {
+  const portrait = window.innerHeight > window.innerWidth;
+  const p = camProfile || {};
+  if (p.radius) {
+    camRadius = portrait && p.radiusPortrait ? p.radiusPortrait : p.radius;
+    camPitchBase = p.pitchBase;
+    camOffset.set(0, Math.sin(camPitchBase) * camRadius, Math.cos(camPitchBase) * camRadius);
+  } else {
+    camOffset.set(0, portrait ? 11.2 : 8.8, portrait ? 15.4 : 12.8);
+    camPitchBase = Math.atan2(camOffset.y, camOffset.z);
+    camRadius = Math.hypot(camOffset.y, camOffset.z);
+  }
+}
+
+/** 应用场景相机参数：俯仰/缩放范围、基础半径、默认视角 */
+function applyCameraProfile(w) {
+  const p = (w && w.cameraProfile) || { pitchMin: 0.26, pitchMax: 1.4, zoomMin: 0.55, zoomMax: 1.55, minDist: 5.0 };
+  camProfile = p;
+  camPitchMin = p.pitchMin;
+  camPitchMax = p.pitchMax;
+  camZoomMin = p.zoomMin;
+  camZoomMax = p.zoomMax;
+  camMinDist = p.minDist;
+  computeBaseCamera();
+  camDist = camRadius;
+  camZoom = 1;
+  camZoomTarget = 1;
+  camPitch = camPitchBase;
+  camPitchTarget = camPitchBase;
+  camPitchTouched = false;
+  camYaw = 0;
+  camYawTarget = 0;
+  camDrag = null;
+}
+
+/** 回到室外世界（从首页/换装重新进入世界时调用） */
+function resetToTownWorld() {
+  const t = townWorld;
+  if (!t) return;
+  world = t;
+  nav = t.nav;
+  camBlockers = t.blockers;
+  sceneId = 'town';
+  outdoorSnapshot = null;
+  activePortal = null;
+  if (ui) ui.hidePortalPrompt();
+  if (minimap) minimap.setWorld(t);
+  setMinimapExpanded(false);
+  scene.add(avatar.root);
+  applyCameraProfile(t);
+  camSnap = true;
+}
+
+/** 点击「进屋 / 出门」按钮或点门：切换场景 */
+function usePortal() {
+  if (transitioning || !activePortal) return;
+  if (tutorial && tutorial.active) return;
+  if (recorder && recorder.active) {
+    ui.toast('先结束录音再进门吧～', 1600);
+    return;
+  }
+  switchScene(activePortal);
+}
+
+/** 场景切换：保存/恢复状态 → 淡出 → 换世界/角色/相机/小地图 → 淡入 */
+function switchScene(portal) {
+  if (transitioning || !portal) return;
+  const from = world;
+  const target = portal.scene === 'town' ? townWorld : ensureInterior(portal.scene);
+  if (!target || target === from) return;
+  transitioning = true;
+
+  // 从室外进室内：保存站位、朝向、视角、缩放，出门时原样恢复
+  if (from.kind === 'outdoor' && target.kind === 'interior') {
+    outdoorSnapshot = {
+      x: avatar.position.x, z: avatar.position.z, heading: avatar.heading,
+      camYaw, camPitch, camZoom, camDist, camPitchTouched,
+    };
+  }
+  walkPath = null;
+  velocity.x = 0;
+  velocity.z = 0;
+  keys.clear();
+  joy.x = 0;
+  joy.y = 0;
+  if (quest && quest.active) quest.pause();
+  if (review && review.active) review.stop(true);
+  audio.stopSpeak();
+  audio.playDoor();
+  ui.hidePortalPrompt();
+  activePortal = null;
+
+  const toInterior = target.kind === 'interior';
+  const fade = document.getElementById('sceneFade');
+  const fIcon = document.getElementById('sceneFadeIcon');
+  const fText = document.getElementById('sceneFadeText');
+  if (fIcon) fIcon.textContent = toInterior ? '🏠' : '🌳';
+  if (fText) fText.textContent = toInterior ? '进屋啦…' : '回到童话世界…';
+  if (fade) fade.classList.add('show');
+
+  setTimeout(() => {
+    // 切换世界引用
+    world = target;
+    nav = target.nav;
+    camBlockers = target.blockers;
+    sceneId = target.id;
+    if (minimap) minimap.setWorld(target);
+    setMinimapExpanded(false);
+    (target.scene || scene).add(avatar.root);
+    applyCameraProfile(target);
+    if (toInterior) {
+      const sp = target.layout.spawn;
+      avatar.setPosition(sp.x, sp.z);
+      avatar.heading = sp.heading;
+      avatar.targetHeading = sp.heading;
+    } else {
+      const snap = outdoorSnapshot;
+      outdoorSnapshot = null;
+      if (snap) {
+        avatar.setPosition(snap.x, snap.z);
+        avatar.heading = snap.heading;
+        avatar.targetHeading = snap.heading;
+        camYaw = snap.camYaw;
+        camYawTarget = snap.camYaw;
+        camPitch = snap.camPitch;
+        camPitchTarget = snap.camPitch;
+        camPitchTouched = snap.camPitchTouched;
+        camZoom = snap.camZoom;
+        camZoomTarget = snap.camZoom;
+        camDist = snap.camDist;
+      } else if (portal.exit) {
+        avatar.setPosition(portal.exit.x, portal.exit.z);
+        avatar.heading = portal.exit.heading;
+        avatar.targetHeading = portal.exit.heading;
+      } else {
+        avatar.setPosition(SPAWN.x, SPAWN.z);
+        avatar.heading = Math.PI;
+        avatar.targetHeading = Math.PI;
+      }
+    }
+    camSnap = true; // 下一帧相机直接到位（遮罩期间完成切换，避免跨场景飞行）
+    if (toInterior) {
+      ui.setHint('🏠 到家啦！点一点家里的物品听英语，走到门口可以出去', 9000);
+    } else {
+      ui.setHint('🌳 回到童话世界啦，继续探险吧！', 5000);
+    }
+    // 任务：进屋时暂停、出门时恢复；若任务是在室内新开的，出门后把目标换到室外
+    if (quest && quest.active) {
+      if (target.kind === 'outdoor' && quest._paused) quest.resume();
+      else if (!quest._paused) quest.ensureTargetInScene();
+    }
+    setTimeout(() => {
+      if (fade) fade.classList.remove('show');
+      transitioning = false;
+    }, 240);
+  }, 260);
+}
+
+/** 每帧检查是否靠近传送门：显示/隐藏「进屋 / 出门」按钮，并驱动门口标记呼吸动画 */
+function updatePortalPrompt() {
+  if (!world || !world.portals || !world.portals.length || transitioning || state !== 'world') {
+    if (activePortal) {
+      activePortal = null;
+      ui.hidePortalPrompt();
+    }
+    return;
+  }
+  let near = null;
+  if (!(tutorial && tutorial.active) && !(review && review.active) && !isSheetOpen()) {
+    let best = Infinity;
+    for (const p of world.portals) {
+      const d = Math.hypot(avatar.position.x - p.x, avatar.position.z - p.z);
+      if (d <= p.radius && d < best) {
+        best = d;
+        near = p;
+      }
+    }
+  }
+  if (near !== activePortal) {
+    activePortal = near;
+    if (near) ui.showPortalPrompt(near);
+    else ui.hidePortalPrompt();
+  }
+  for (const p of world.portals) {
+    if (p.markerRing) {
+      const pulse = 0.5 + 0.5 * Math.sin(elapsed * 2.6);
+      p.markerRing.material.opacity = 0.42 + pulse * 0.36;
+      p.markerRing.scale.setScalar(0.92 + pulse * 0.1);
+    }
+    if (p.markerSprite) p.markerSprite.position.y = 2.55 + Math.sin(elapsed * 2.2) * 0.06;
+  }
+}
+
 // ------------------------------------------------------------ 初始化
 function init() {
   const canvas = document.getElementById('scene');
@@ -266,6 +556,13 @@ function init() {
   camera = new THREE.PerspectiveCamera(48, window.innerWidth / window.innerHeight, 0.1, 480);
 
   world = buildWorld(scene);
+  world.id = 'town';
+  world.kind = 'outdoor';
+  world.scene = scene;
+  world.mapSpec = { type: 'outdoor' };
+  world.cameraProfile = { radius: 0, pitchMin: 0.26, pitchMax: 1.40, zoomMin: 0.55, zoomMax: 1.55, minDist: 5.0 };
+  world.portals = buildTownPortals(world);
+  townWorld = world;
   nav = new NavGrid(world.bounds, world.colliders, 1.0);
   avatar = new Avatar(scene);
   avatar.setConfig(avatarCfg);
@@ -275,26 +572,12 @@ function init() {
   const mmCanvas = document.getElementById('minimapCanvas');
   if (mmCanvas) minimap = new Minimap(mmCanvas, world);
 
-  // 预计算物品中心与半径（用于屏幕空间点击容错）
+  // 预计算物品中心、半径与命中球（室外世界），并准备相机遮挡物
   scene.updateMatrixWorld(true);
-  const box = new THREE.Box3();
-  const sphere = new THREE.Sphere();
-  for (const it of world.items) {
-    box.setFromObject(it.obj);
-    it.center = new THREE.Vector3();
-    box.getCenter(it.center);
-    box.getBoundingSphere(sphere);
-    it.center.y = Math.max(it.center.y, it.baseY + 0.3);
-    it.radius = Math.max(0.35, sphere.radius);
-    it.topY = box.max.y;
-    // 解析拾取用的命中球：小物品给一个下限半径，大物品限制上限避免遮挡邻近物品
-    it.hitCenter = it.center.clone();
-    it.hitRadius = clamp(it.radius * 0.82, 0.62, 2.2);
-  }
-  // 相机避障用的高大遮挡物（树冠、房屋、游乐设施等）：相机点落入其圆柱范围时把相机拉近（B6）
-  camBlockers = world.items
-    .filter((it) => it.data.word !== 'water' && it.data.kind !== 'npc' && it.topY >= 2.3 && it.radius >= 0.6)
-    .map((it) => ({ x: it.baseX, z: it.baseZ, r: Math.min(3.2, Math.max(0.75, it.radius * 0.8)), top: it.topY }));
+  prepareWorldItems(world);
+  camBlockers = world.blockers;
+  addTownPortalMarkers(world);
+  applyCameraProfile(world);
 
   // 预览场景
   initPreview();
@@ -325,7 +608,8 @@ function init() {
 
   // 听音找物任务 + 新手引导
   quest = new Quest({
-    world, avatar, camera, ui, learned, progress, words: ALL_WORDS,
+    get world() { return world; }, // 场景切换后自动指向当前世界
+    avatar, camera, ui, learned, progress, words: ALL_WORDS,
     persist,
     toast: (t, ms) => ui.toast(t, ms),
     computePointer,
@@ -340,7 +624,8 @@ function init() {
     },
   });
   tutorial = new Tutorial({
-    world, avatar, camera, ui, computePointer, pointerSafe,
+    get world() { return world; },
+    avatar, camera, ui, computePointer, pointerSafe,
     finishTutorial(skipped) {
       tutorialDone = true;
       persist();
@@ -600,6 +885,9 @@ const handlers = {
     resetCamView();
     audio.playPop();
   },
+  usePortal() {
+    usePortal();
+  },
   resetPos() {
     avatar.setPosition(SPAWN.x, SPAWN.z);
     avatar.heading = Math.PI;
@@ -735,6 +1023,8 @@ function enterCreator() {
 }
 
 function enterWorld(resetPos) {
+  // 若当前在室内，先切回室外世界（回到首页 / 换装再出发都从童话世界开始）
+  if (world !== townWorld) resetToTownWorld();
   state = 'world';
   ensureTodayStats();
   ui.setRate(wordRate);
@@ -882,7 +1172,7 @@ function bindGlobalEvents() {
             pinch.active = true;
             for (const id of pinch.ids) activePointers.delete(id); // 确认是缩放：取消点击
           }
-          camZoomTarget = clamp(pinch.zoom0 * (dist / pinch.dist0), CAM_ZOOM_MIN, CAM_ZOOM_MAX);
+          camZoomTarget = clamp(pinch.zoom0 * (dist / pinch.dist0), camZoomMin, camZoomMax);
         }
         return;
       }
@@ -912,7 +1202,7 @@ function bindGlobalEvents() {
     }
     if (dy) {
       // 向上滑 → 镜头抬高、更俯视；向下滑 → 镜头放低、更平视
-      camPitchTarget = clamp(camPitchTarget - dy * CAM_PITCH_PER_PX, CAM_PITCH_MIN, CAM_PITCH_MAX);
+      camPitchTarget = clamp(camPitchTarget - dy * CAM_PITCH_PER_PX, camPitchMin, camPitchMax);
       camPitchTouched = true;
     }
   });
@@ -1015,9 +1305,7 @@ function onResize() {
   camera.aspect = w / h;
   const portrait = h > w;
   const prevRadius = camRadius;
-  camOffset.set(0, portrait ? 11.2 : 8.8, portrait ? 15.4 : 12.8);
-  camPitchBase = Math.atan2(camOffset.y, camOffset.z);
-  camRadius = Math.hypot(camOffset.y, camOffset.z);
+  computeBaseCamera();
   // 首次初始化或横竖屏切换（基础半径变化）时，有效轨道半径同步到新基础值
   if (!camDist || Math.abs(prevRadius - camRadius) > 0.5) camDist = camRadius;
   // 没有手动调过俯仰时跟随屏幕方向使用默认俯仰；调过则保留并夹到合法范围
@@ -1025,8 +1313,8 @@ function onResize() {
     camPitch = camPitchBase;
     camPitchTarget = camPitchBase;
   } else {
-    camPitch = clamp(camPitch, CAM_PITCH_MIN, CAM_PITCH_MAX);
-    camPitchTarget = clamp(camPitchTarget, CAM_PITCH_MIN, CAM_PITCH_MAX);
+    camPitch = clamp(camPitch, camPitchMin, camPitchMax);
+    camPitchTarget = clamp(camPitchTarget, camPitchMin, camPitchMax);
   }
   camFov = portrait ? 52 : 48;
   camera.fov = camFov;
@@ -1117,6 +1405,19 @@ function findNearestOnScreen(cx, cy) {
 }
 
 function handleTap(cx, cy, ts) {
+  // 靠近门时点到门附近（屏幕 85px 内）→ 进屋 / 出门
+  if (activePortal && !transitioning) {
+    const p = activePortal;
+    tmpV.set(p.x, 1.2, p.z).project(camera);
+    if (tmpV.z < 1 && tmpV.z > -1) {
+      const sx = (tmpV.x * 0.5 + 0.5) * window.innerWidth;
+      const sy = (-tmpV.y * 0.5 + 0.5) * window.innerHeight;
+      if (Math.hypot(sx - cx, sy - cy) < 85) {
+        usePortal();
+        return;
+      }
+    }
+  }
   ndc.set((cx / window.innerWidth) * 2 - 1, -(cy / window.innerHeight) * 2 + 1);
   raycaster.setFromCamera(ndc, camera);
   const hits = raycaster.intersectObjects(world.holderRoot.children, true);
@@ -1139,11 +1440,17 @@ function handleTap(cx, cy, ts) {
     // 点空地：走过去
     const hit = raycaster.ray.intersectPlane(groundPlane, tmpV);
     if (hit) {
-      const r = Math.hypot(tmpV.x, tmpV.z);
-      const lim = world.bounds - 0.4;
-      if (r > lim) {
-        tmpV.x *= lim / r;
-        tmpV.z *= lim / r;
+      if (world.bounds && typeof world.bounds === 'object') {
+        // 室内：目标点夹在房间内
+        tmpV.x = clamp(tmpV.x, world.bounds.minX + 0.55, world.bounds.maxX - 0.55);
+        tmpV.z = clamp(tmpV.z, world.bounds.minZ + 0.55, world.bounds.maxZ - 0.55);
+      } else {
+        const r = Math.hypot(tmpV.x, tmpV.z);
+        const lim = world.bounds - 0.4;
+        if (r > lim) {
+          tmpV.x *= lim / r;
+          tmpV.z *= lim / r;
+        }
       }
       // A* 寻路：绕开障碍走到目标点
       if (nav) {
@@ -1612,12 +1919,47 @@ function updateWorld(dt, t) {
       }
     }
   }
-  // 世界边界
-  const rr = Math.hypot(pos.x, pos.z);
-  if (rr > world.bounds) {
-    pos.x *= world.bounds / rr;
-    pos.z *= world.bounds / rr;
-    walkPath = null;
+  // 墙体（室内轴对齐矩形）：把圆形角色推出墙外
+  if (world.walls) {
+    for (const wseg of world.walls) {
+      const nx = clamp(pos.x, wseg.minX, wseg.maxX);
+      const nz = clamp(pos.z, wseg.minZ, wseg.maxZ);
+      const dx = pos.x - nx;
+      const dz = pos.z - nz;
+      const d2 = dx * dx + dz * dz;
+      if (d2 >= AVATAR_RADIUS * AVATAR_RADIUS) continue;
+      if (d2 > 1e-6) {
+        const dd = Math.sqrt(d2);
+        pos.x = nx + (dx / dd) * AVATAR_RADIUS;
+        pos.z = nz + (dz / dd) * AVATAR_RADIUS;
+      } else {
+        const left = pos.x - wseg.minX;
+        const right = wseg.maxX - pos.x;
+        const top = pos.z - wseg.minZ;
+        const bottom = wseg.maxZ - pos.z;
+        const m = Math.min(left, right, top, bottom);
+        if (m === left) pos.x = wseg.minX - AVATAR_RADIUS;
+        else if (m === right) pos.x = wseg.maxX + AVATAR_RADIUS;
+        else if (m === top) pos.z = wseg.minZ - AVATAR_RADIUS;
+        else pos.z = wseg.maxZ + AVATAR_RADIUS;
+      }
+    }
+  }
+  // 世界边界：室外圆形半径 / 室内矩形
+  if (world.bounds && typeof world.bounds === 'object') {
+    const b = world.bounds;
+    const m = AVATAR_RADIUS + 0.06;
+    if (pos.x < b.minX + m) pos.x = b.minX + m;
+    if (pos.x > b.maxX - m) pos.x = b.maxX - m;
+    if (pos.z < b.minZ + m) pos.z = b.minZ + m;
+    if (pos.z > b.maxZ - m) pos.z = b.maxZ - m;
+  } else {
+    const rr = Math.hypot(pos.x, pos.z);
+    if (rr > world.bounds) {
+      pos.x *= world.bounds / rr;
+      pos.z *= world.bounds / rr;
+      walkPath = null;
+    }
   }
   // 寻路卡住检测：长时间几乎没移动则放弃当前路径
   if (walkPath) {
@@ -1657,7 +1999,7 @@ function updateWorld(dt, t) {
   const sp = Math.sin(camPitch);
   const dirX = Math.sin(camYaw) * cp;
   const dirZ = Math.cos(camYaw) * cp;
-  let wantR = clamp(camRadius * camZoom, CAM_MIN_DIST, camRadius * CAM_ZOOM_MAX);
+  let wantR = clamp(camRadius * camZoom, camMinDist, camRadius * camZoomMax);
   // 相机避障（B6）：相机点落入树冠 / 房屋等高物体内部时，沿视线把相机拉近到障碍物外
   for (const b of camBlockers) {
     const dx = b.x - pos.x;
@@ -1675,7 +2017,7 @@ function updateWorld(dt, t) {
     if (disc <= 0) continue;
     // 二次方程 a·t² - 2·bq·t + c = 0 的较小根 = 射线进入障碍物的距离
     const tEnter = (bq - Math.sqrt(disc)) / a;
-    if (tEnter > 0.4) wantR = Math.min(wantR, Math.max(CAM_MIN_DIST, tEnter - 0.5));
+    if (tEnter > 0.4) wantR = Math.min(wantR, Math.max(camMinDist, tEnter - 0.5));
   }
   camDist = damp(camDist, wantR, camDrag ? 12 : 5, dt);
   if (Math.abs(camDist - wantR) < 0.01) camDist = wantR;
@@ -1684,8 +2026,30 @@ function updateWorld(dt, t) {
     sp * camDist,
     pos.z + dirZ * camDist
   );
+  // 室内：相机水平位置夹在房间内（俯视娃娃屋视角），避免镜头跑到屋外被墙挡住；
+  // 被夹近后把“损失的水平距离”加到高度上，镜头抬高俯视，保持取景范围
+  if (camProfile && camProfile.clampRect && world.bounds && typeof world.bounds === 'object') {
+    const b = world.bounds;
+    const pad = 0.35;
+    const rx = desired.x;
+    const rz = desired.z;
+    const cx = clamp(rx, b.minX + pad, b.maxX - pad);
+    const cz = clamp(rz, b.minZ + pad, b.maxZ - pad);
+    const lost = Math.hypot(rx - cx, rz - cz);
+    desired.x = cx;
+    desired.z = cz;
+    if (lost > 0.01) desired.y = Math.min(11, desired.y + lost * 0.9);
+    desired.y = Math.max(desired.y, 0.9);
+  }
   const k = 1 - Math.exp(-(camDrag ? 10 : 4.2) * dt);
-  camPos.lerp(desired, k);
+  if (camSnap) {
+    // 场景切换后的第一帧：相机直接到位
+    camPos.copy(desired);
+    camLook.set(pos.x, 1.35, pos.z - 0.5);
+    camSnap = false;
+  } else {
+    camPos.lerp(desired, k);
+  }
   camera.position.copy(camPos);
   const lookRate = camDrag ? 10 : 5;
   camLook.x = damp(camLook.x, pos.x, lookRate, dt);
@@ -1704,6 +2068,9 @@ function updateWorld(dt, t) {
     }
     minimap.update(pos.x, pos.z, camYaw, avatar.heading, marks, t);
   }
+
+  // 传送门提示（靠近门显示「进屋 / 出门」按钮）
+  updatePortalPrompt();
 
   // 视角偏离默认（水平转了 / 俯仰被调过）时高亮“回正”按钮，提示可以一键回到人物前方视角
   const camDeviated = Math.abs(camYaw) > 0.05 || Math.abs(camPitch - camPitchBase) > 0.05;
@@ -1761,7 +2128,8 @@ function safeRender() {
   try {
     const gl = renderer.getContext();
     if (gl && gl.isContextLost && gl.isContextLost()) return;
-    renderer.render(scene, camera);
+    const targetScene = (state === 'world' && world && world.scene) ? world.scene : scene;
+    renderer.render(targetScene, camera);
   } catch (e) { /* 上下文丢失等异常不影响循环 */ }
 }
 
@@ -1996,9 +2364,17 @@ function boot() {
     get camPitchTarget() { return camPitchTarget; },
     get camPitchBase() { return camPitchBase; },
     get camRadius() { return camRadius; },
-    get camPitchLimits() { return { min: CAM_PITCH_MIN, max: CAM_PITCH_MAX }; },
+    get camPitchLimits() { return { min: camPitchMin, max: camPitchMax }; },
     get camDrag() { return camDrag; },
     get minimap() { return minimap; },
+    get sceneId() { return sceneId; },
+    get townWorld() { return townWorld; },
+    get interiorWorlds() { return interiorWorlds; },
+    get activePortal() { return activePortal; },
+    get outdoorSnapshot() { return outdoorSnapshot; },
+    get transitioning() { return transitioning; },
+    usePortal,
+    switchScene,
     get camZoom() { return camZoom; },
     get camZoomTarget() { return camZoomTarget; },
     get camDist() { return camDist; },
@@ -2009,7 +2385,7 @@ function boot() {
     toggleMinimap,
     /** 测试用：直接设置缩放倍率 */
     setCamZoom(v) {
-      camZoomTarget = clamp(v, CAM_ZOOM_MIN, CAM_ZOOM_MAX);
+      camZoomTarget = clamp(v, camZoomMin, camZoomMax);
       camZoom = camZoomTarget;
     },
     resetCamView,
@@ -2026,13 +2402,14 @@ function boot() {
       camYaw = a;
       camYawTarget = a;
       if (typeof pitch === 'number') {
-        camPitch = clamp(pitch, CAM_PITCH_MIN, CAM_PITCH_MAX);
+        camPitch = clamp(pitch, camPitchMin, camPitchMax);
         camPitchTarget = camPitch;
         camPitchTouched = true;
       }
     },
     setCamYaw(v) { this.setCamView(v); },
     get progress() { return progress; },
+    get allWords() { return ALL_WORDS; },
     get installPrompt() { return installPrompt; },
     get appVersion() { return APP_VERSION; },
     checkForUpdate,

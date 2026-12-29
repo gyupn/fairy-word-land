@@ -1808,3 +1808,64 @@ body.rv-open .cam-handle { opacity: 0; }
   .it-close { min-width: 40px; min-height: 40px; font-size: 16px; }
   .close-btn { min-width: 44px; min-height: 44px; }
 }
+
+
+/* ============================================================ 室内场景：传送门按钮 / 场景切换遮罩 */
+.portal-btn {
+  position: absolute;
+  left: 50%;
+  bottom: calc(104px + var(--safe-bottom));
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 54px;
+  padding: 0 24px 0 16px;
+  border-radius: 999px;
+  border: 3px solid #fff;
+  background: linear-gradient(180deg, #fff6e0, #ffd98a);
+  color: #6b4a00;
+  font-weight: 900;
+  font-size: 19px;
+  font-family: inherit;
+  letter-spacing: 0.5px;
+  box-shadow: 0 6px 0 #e8b45a, 0 14px 26px rgba(120, 80, 20, 0.28);
+  cursor: pointer;
+  z-index: 9;
+  animation: portalGlow 1.8s ease-in-out infinite;
+}
+.portal-btn.hidden { display: none; }
+.portal-btn:active { transform: translateX(-50%) translateY(3px); box-shadow: 0 3px 0 #e8b45a; }
+.portal-btn .pb-icon { font-size: 24px; line-height: 1; }
+/* 只让外圈光晕呼吸，不移动按钮本身（避免影响点击命中与自动化点击稳定性） */
+@keyframes portalGlow {
+  0%, 100% { box-shadow: 0 6px 0 #e8b45a, 0 14px 26px rgba(120, 80, 20, 0.28), 0 0 0 0 rgba(255, 200, 90, 0.55); }
+  50% { box-shadow: 0 6px 0 #e8b45a, 0 14px 26px rgba(120, 80, 20, 0.28), 0 0 0 12px rgba(255, 200, 90, 0); }
+}
+body.portal-on .hint { opacity: 0; }
+
+@media (max-width: 760px) {
+  .portal-btn { bottom: calc(176px + var(--safe-bottom)); min-height: 52px; font-size: 18px; }
+}
+@media (max-height: 500px) and (min-aspect-ratio: 1 / 1) {
+  .portal-btn { bottom: calc(70px + var(--safe-bottom)); min-height: 44px; font-size: 16px; padding: 0 18px 0 12px; }
+  .portal-btn .pb-icon { font-size: 20px; }
+}
+
+.scene-fade {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at 50% 45%, #fff7e6, #ffe3c4 58%, #f6c99c);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.24s ease;
+}
+.scene-fade.show { opacity: 1; pointer-events: auto; }
+.sf-box { text-align: center; transform: translateY(8px) scale(0.96); transition: transform 0.26s ease; }
+.scene-fade.show .sf-box { transform: translateY(0) scale(1); }
+.sf-icon { font-size: 58px; line-height: 1; margin-bottom: 10px; }
+.sf-text { font-size: 20px; font-weight: 900; color: #6b4a2a; letter-spacing: 1px; }

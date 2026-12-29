@@ -21,11 +21,15 @@ export class Quest {
     this.roundSize = 3;
     this._ringT = 0;
     this._speakTimer = null;
+    this._paused = false;
+    this._pendingNext = false;
   }
 
   start() {
     if (this.active) return;
     this.active = true;
+    this._paused = false;
+    this._pendingNext = false;
     this.d.ui.hideQuestDone();
     this.d.ui.hideDialogue();
     this.d.ui.hideWord(); // 避免上一张单词卡与任务条叠在同一位置
@@ -35,6 +39,8 @@ export class Quest {
 
   stop(silent) {
     this.active = false;
+    this._paused = false;
+    this._pendingNext = false;
     this.locked = false;
     this.targetWord = null;
     this.targetItem = null;
@@ -47,6 +53,55 @@ export class Quest {
   toggle() {
     if (this.active) this.stop();
     else this.start();
+  }
+
+  /** 场景切换（进屋）时暂停：保留当前题目与进度，隐藏任务条与方向指针 */
+  pause() {
+    if (!this.active || this._paused) return;
+    this._paused = true;
+    clearTimeout(this._speakTimer);
+    this.d.ui.hideQuestBar();
+    this.d.ui.setPointer(null);
+  }
+
+  /** 回到原场景后恢复：若目标不在当前场景则重新挑一个；暂停期间答对过的题继续推进 */
+  resume() {
+    if (!this.active || !this._paused) return;
+    this._paused = false;
+    if (this._pendingNext) {
+      this._pendingNext = false;
+      this.index++;
+      if (this.index >= this.queue.length) {
+        this._finishRound();
+        return;
+      }
+      this._ask();
+      return;
+    }
+    this.d.ui.showQuestBar();
+    this.ensureTargetInScene();
+  }
+
+  /** 确保当前目标在当前场景中存在；若目标词只在别的场景，则换一个本场景的词继续本轮 */
+  ensureTargetInScene() {
+    if (!this.active || this._paused) return;
+    const cur = this.targetItem;
+    if (cur && this.d.world.items.includes(cur)) return;
+    let t = this._pickTarget(this.targetWord);
+    if (!t) {
+      const cand = this._pickWords(1)[0];
+      if (cand) {
+        this.targetWord = cand;
+        if (this.queue[this.index] !== undefined) this.queue[this.index] = cand;
+        t = this._pickTarget(cand);
+      }
+    }
+    this.targetItem = t;
+    if (t) {
+      const dots = this.queue.map((_, i) => (i < this.index ? 'done' : i === this.index ? 'now' : ''));
+      this.d.ui.updateQuestBar({ sub: '听一听，找到它！', dots });
+      this._speakPrompt();
+    }
   }
 
   // ------------------------------------------------------------ 出题
@@ -81,7 +136,12 @@ export class Quest {
     const learned = this.d.learned;
     const prog = this.d.progress;
     const now = Date.now();
-    const all = this.d.words.map((w) => w.word);
+    // 只从当前场景里存在的物品中出题：室外只出室外词，进屋后只出室内词
+    const present = new Set();
+    for (const it of this.d.world.items) {
+      if (it.data.word !== 'water') present.add(it.data.word);
+    }
+    const all = this.d.words.map((w) => w.word).filter((w) => present.has(w));
     const due = [];
     const fresh = [];
     const seenList = [];
@@ -173,7 +233,7 @@ export class Quest {
 
   _speakPrompt() {
     const word = this.targetWord;
-    if (!word) return;
+    if (!word || this._paused) return;
     const entry = this.d.words.find((w) => w.word === word);
     const tts = entry ? entry.tts : word;
     audio.speak(`Find the ${tts}.`, { rate: 0.78, pitch: 1.12, key: { type: 'find', word } });
@@ -182,7 +242,7 @@ export class Quest {
 
   /** 重播题目（任务条喇叭按钮） */
   repeat() {
-    if (!this.active || !this.targetWord) return;
+    if (!this.active || this._paused || !this.targetWord) return;
     audio.playPop();
     this._speakPrompt();
   }
@@ -190,7 +250,7 @@ export class Quest {
   // ------------------------------------------------------------ 作答
   /** 点击任意物品时调用；返回 true 表示答对 */
   onItemTapped(item) {
-    if (!this.active || !this.targetWord || this.locked) return false;
+    if (!this.active || this._paused || !this.targetWord || this.locked) return false;
     if (item.data.word === this.targetWord) {
       this._correct(item);
       return true;
@@ -201,7 +261,7 @@ export class Quest {
 
   /** 双击人物触发对话时调用（目标是人物也算找到） */
   onDialogue(item) {
-    if (!this.active || !this.targetWord || this.locked) return;
+    if (!this.active || this._paused || !this.targetWord || this.locked) return;
     if (item.data.word === this.targetWord) this._correct(item);
   }
 
@@ -227,6 +287,7 @@ export class Quest {
     clearTimeout(this._speakTimer);
     this._speakTimer = setTimeout(() => {
       if (!this.active) return;
+      if (this._paused) { this._pendingNext = true; return; } // 暂停中：等回到原场景再出下一题
       this.index++;
       if (this.index >= this.queue.length) this._finishRound();
       else this._ask();
@@ -250,7 +311,7 @@ export class Quest {
     if (this.wrong >= 2) {
       clearTimeout(this._speakTimer);
       this._speakTimer = setTimeout(() => {
-        if (this.active && !this.locked) this._speakPrompt();
+        if (this.active && !this._paused && !this.locked) this._speakPrompt();
       }, 1100);
     }
   }
@@ -268,8 +329,8 @@ export class Quest {
 
   /** 每帧：目标闪烁 + 方向指示器 */
   update(dt) {
-    // 非激活时直接返回（不要清空指针，引导可能正在使用它）
-    if (!this.active || !this.targetItem) return;
+    // 非激活 / 暂停时直接返回（不要清空指针，引导可能正在使用它）
+    if (!this.active || this._paused || !this.targetItem) return;
     const it = this.targetItem;
     const pos = this.d.avatar.position;
     const dist = Math.hypot(it.baseX - pos.x, it.baseZ - pos.z);

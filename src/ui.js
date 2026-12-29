@@ -117,6 +117,8 @@ export class UI {
     $('btnReviewFromBook').addEventListener('click', () => { this.closeSheet('collection'); this.h.startReview(); });
     $('btnRvRepeat').addEventListener('click', () => this.h.repeatReview());
     $('btnRvClose').addEventListener('click', () => this.h.closeReview());
+    // 传送门（进屋 / 出门）
+    $('portalBtn').addEventListener('click', () => this.h.usePortal());
     $('qdAgain').addEventListener('click', () => this.h.questAgain());
     $('qdClose').addEventListener('click', () => this.h.closeQuestDone());
     $('tutSkip').addEventListener('click', () => this.h.skipTutorial());
@@ -442,6 +444,23 @@ export class UI {
     const card = $('reviewCard');
     if (card) card.classList.remove('show');
     document.body.classList.remove('rv-open');
+  }
+
+  // ------------------------------------------------------------ 传送门提示（靠近门时显示大按钮）
+  showPortalPrompt(portal) {
+    const btn = $('portalBtn');
+    if (!btn) return;
+    $('portalIcon').textContent = (portal && portal.icon) || '🚪';
+    $('portalText').textContent = (portal && portal.prompt) || '进屋';
+    btn.setAttribute('aria-label', (portal && portal.prompt) || '进屋');
+    btn.classList.remove('hidden');
+    document.body.classList.add('portal-on');
+  }
+
+  hidePortalPrompt() {
+    const btn = $('portalBtn');
+    if (btn) btn.classList.add('hidden');
+    document.body.classList.remove('portal-on');
   }
 
   ringReviewSpeaker() {

@@ -509,6 +509,17 @@ class AudioEngine {
     this._tone(600, t, 0.1, { type: 'sine', vol: 0.1, slideTo: 420 });
   }
 
+  /** 开关门音效：低频滑动 + 轻响（进屋 / 出门） */
+  playDoor() {
+    if (!this.sfxOn) return;
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const t = ctx.currentTime + 0.005;
+    this._tone(240, t, 0.22, { type: 'sawtooth', vol: 0.05, slideTo: 170 });
+    this._noise(t + 0.05, 0.12, 0.04);
+    this._tone(520, t + 0.2, 0.14, { type: 'sine', vol: 0.09, slideTo: 700 });
+  }
+
   /** 角色换装小跳音 */
   playBloop() {
     if (!this.sfxOn) return;

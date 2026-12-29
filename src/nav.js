@@ -1,17 +1,23 @@
 // A* 网格寻路：在圆形障碍构成的世界里绕开树木、房屋、人物等，让"点哪走哪"真正可达
 export class NavGrid {
   /**
-   * @param {number} bounds 可活动半径
+   * @param {number|{minX:number,maxX:number,minZ:number,maxZ:number}} bounds 可活动范围：圆形半径，或矩形边界（室内）
    * @param {{x:number,z:number,r:number}[]} colliders 圆形障碍
    * @param {number} cell 网格边长（米）
+   * @param {{walls?:{minX:number,maxX:number,minZ:number,maxZ:number}[], inflate?:number}} opts walls: 轴对齐墙体矩形；inflate: 障碍膨胀（角色半径 + 余量）
    */
-  constructor(bounds, colliders, cell = 1.0) {
+  constructor(bounds, colliders, cell = 1.0, opts = {}) {
     this.bounds = bounds;
     this.cell = cell;
-    this.half = Math.ceil(bounds / cell) + 1;
+    this.rect = typeof bounds === 'object' && bounds !== null ? bounds : null;
+    this.walls = opts.walls || [];
+    const inflate = opts.inflate ?? 0.55; // 角色半径 + 余量
+    const ext = this.rect
+      ? Math.max(Math.abs(this.rect.minX), Math.abs(this.rect.maxX), Math.abs(this.rect.minZ), Math.abs(this.rect.maxZ))
+      : bounds;
+    this.half = Math.ceil(ext / cell) + 1;
     this.size = this.half * 2 + 1;
     this.blocked = new Uint8Array(this.size * this.size);
-    const inflate = 0.55; // 角色半径 + 余量
     for (const c of colliders) {
       const r = c.r + inflate;
       const minX = Math.floor((c.x - r) / cell);
@@ -25,10 +31,35 @@ export class NavGrid {
         }
       }
     }
+    // 墙体（轴对齐矩形）：格心到矩形的距离 <= inflate 时不可走
+    for (const w of this.walls) {
+      const minX = Math.floor((w.minX - inflate) / cell);
+      const maxX = Math.ceil((w.maxX + inflate) / cell);
+      const minZ = Math.floor((w.minZ - inflate) / cell);
+      const maxZ = Math.ceil((w.maxZ + inflate) / cell);
+      for (let gx = minX; gx <= maxX; gx++) {
+        for (let gz = minZ; gz <= maxZ; gz++) {
+          if (!this._inGrid(gx, gz)) continue;
+          const wx = gx * cell;
+          const wz = gz * cell;
+          const nx = Math.max(w.minX, Math.min(wx, w.maxX));
+          const nz = Math.max(w.minZ, Math.min(wz, w.maxZ));
+          if (Math.hypot(wx - nx, wz - nz) <= inflate) this.blocked[this._idx(gx, gz)] = 1;
+        }
+      }
+    }
     // 边界外不可走
     for (let gx = -this.half; gx <= this.half; gx++) {
       for (let gz = -this.half; gz <= this.half; gz++) {
-        if (Math.hypot(gx * cell, gz * cell) > bounds - 0.4) this.blocked[this._idx(gx, gz)] = 1;
+        const wx = gx * cell;
+        const wz = gz * cell;
+        let out;
+        if (this.rect) {
+          out = wx < this.rect.minX + 0.05 || wx > this.rect.maxX - 0.05 || wz < this.rect.minZ + 0.05 || wz > this.rect.maxZ - 0.05;
+        } else {
+          out = Math.hypot(wx, wz) > bounds - 0.4;
+        }
+        if (out) this.blocked[this._idx(gx, gz)] = 1;
       }
     }
   }

@@ -87,7 +87,7 @@ await page.goto(BASE, { waitUntil: 'load' });
 await page.waitForFunction(() => window.__fairy && window.__fairy.state === 'home', null, { timeout: 25000 });
 const v1 = await appVer();
 let ready = false;
-for (let i = 0; i < 60; i++) {
+for (let i = 0; i < 180; i++) {
   await wait(500);
   const st = await page.evaluate(async () => {
     if (!navigator.serviceWorker.controller) return { ctrl: false, keys: [] };

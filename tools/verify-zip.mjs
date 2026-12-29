@@ -47,7 +47,7 @@ for (let i = 0; i < 40; i++) {
     for (const k of keys) total += (await (await caches.open(k)).keys()).length;
     return { keys, total };
   });
-  if (cache.total >= 567) break;
+  if (cache.total >= 735) break;
   await page.waitForTimeout(700);
 }
 // 点击一个物品，确认内置音频在解压目录中可用
@@ -60,7 +60,7 @@ const tap = await page.evaluate(() => {
   return { last: F.audio.lastPlayed && F.audio.lastPlayed.path, word: it.data.word };
 });
 console.log('state:', JSON.stringify(st), '| cache:', JSON.stringify(cache), '| tap:', JSON.stringify(tap), '| errors:', errs.length ? errs.slice(0, 3) : 'none');
-console.log(cache.total >= 567 && tap.last === 'words/apple.mp3' && errs.length === 0 ? 'ZIP OK' : 'ZIP CHECK FAILED');
+console.log(cache.total >= 735 && tap.last === 'words/apple.mp3' && errs.length === 0 ? 'ZIP OK' : 'ZIP CHECK FAILED');
 await browser.close();
 server.close();
 fs.rmSync(dir, { recursive: true, force: true });

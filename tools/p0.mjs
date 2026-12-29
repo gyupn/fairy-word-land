@@ -49,15 +49,54 @@ const check = (name, ok, extra = '') => {
 const shot = (n) => page.screenshot({ path: path.join(OUT, `${n}.png`) });
 const wait = (ms) => page.waitForTimeout(ms);
 
+// 等相机停稳（位置连续两次采样几乎不变），无头低帧率下相机阻尼收敛较慢
+async function waitCamSettled(timeoutMs = 9000) {
+  const t0 = Date.now();
+  let last = null;
+  while (Date.now() - t0 < timeoutMs) {
+    const c = await page.evaluate(() => { const p = window.__fairy.camera.position; return [p.x, p.y, p.z]; });
+    if (last && Math.hypot(c[0] - last[0], c[1] - last[1], c[2] - last[2]) < 0.03) return;
+    last = c;
+    await wait(300);
+  }
+}
+
 async function goNear(item) {
   const x = item.baseX !== undefined ? item.baseX : item.x;
   const z = item.baseZ !== undefined ? item.baseZ : item.z;
-  await page.evaluate(([px, pz]) => {
-    const a = window.__fairy.avatar;
-    a.setPosition(px, pz + 3.4);
-    a.heading = Math.PI; a.targetHeading = Math.PI; a.root.rotation.y = Math.PI;
-  }, [x, z]);
-  await wait(5000);
+  // 依次尝试目标四周的机位，选一个“相机停稳后目标投影中心不被其他物体挡住”的位置（例如奶奶南侧有大树遮挡）
+  const offsets = [[0, 3.4], [3.4, 0], [-3.4, 0], [0, -3.4]];
+  for (const [dx, dz] of offsets) {
+    await page.evaluate(([px, pz]) => {
+      const a = window.__fairy.avatar;
+      a.setPosition(px, pz);
+      a.heading = Math.PI; a.targetHeading = Math.PI; a.root.rotation.y = Math.PI;
+    }, [x + dx, z + dz]);
+    await waitCamSettled();
+    const clear = await page.evaluate(() => {
+      const F = window.__fairy;
+      const THREE = F.THREE;
+      // 引导阶段检查引导目标，任务阶段检查任务目标；都没有时直接用第一个机位
+      const it = F.quest.active ? F.quest.targetItem : (F.tutorial.active ? F.tutorial.targetItem : null);
+      if (!it) return true;
+      const v = it.center.clone().project(F.camera);
+      if (Math.abs(v.x) > 0.85 || Math.abs(v.y) > 0.8) return false;
+      const rc = new THREE.Raycaster();
+      rc.setFromCamera(new THREE.Vector2(v.x, v.y), F.camera);
+      const hits = rc.intersectObjects(F.world.holderRoot.children, true);
+      for (const h of hits) {
+        let o = h.object;
+        let owner = null;
+        while (o) {
+          if (o.userData && (o.userData.owner || o.userData.item)) { owner = o.userData.owner || o.userData.item; break; }
+          o = o.parent;
+        }
+        if (owner) return owner === it;
+      }
+      return false;
+    });
+    if (clear) return;
+  }
 }
 
 async function targetPoint() {
@@ -150,8 +189,11 @@ if (npcTarget) {
   await page.mouse.click(np.x, np.y);
   await wait(150);
   await page.mouse.click(np.x, np.y);
-  await wait(550);
-  dlgShownAtFinish = await page.evaluate(() => document.getElementById('dialogue').classList.contains('show'));
+  // 对话卡出现后 1.1 秒会自动开始听音找物并收起对话卡，这里快速轮询确认它确实弹出过
+  for (let i = 0; i < 14; i++) {
+    await wait(60);
+    if (await page.evaluate(() => document.getElementById('dialogue').classList.contains('show'))) { dlgShownAtFinish = true; break; }
+  }
   await wait(1500);
 }
 const tDone = await page.evaluate(() => ({ active: window.__fairy.tutorial.active, tutHidden: document.getElementById('tutorial').classList.contains('hidden'), questActive: window.__fairy.quest.active }));
@@ -329,7 +371,7 @@ const pack = await page.evaluate(() => {
     quizR: a._resolvePack({ type: 'quiz', word: 'mom', part: 'r0' }),
   };
 });
-check('内置音频包完整（单词 / 正常语速 / 题目 / 对话 / 字母 / 问答）', pack.words === 124 && pack.wordsNormal === 124 && pack.find === 124 && pack.dlg === 60 && pack.letters === 26 && pack.quiz === 20 && pack.police === 'dialogues/police-officer-3.mp3' && pack.ice === 'words/ice-cream.mp3' && pack.findIce === 'find/ice-cream.mp3' && pack.normal === 'words-normal/apple.mp3' && pack.quizQ === 'quiz/mom-q.mp3' && pack.quizR === 'quiz/mom-r1.mp3', JSON.stringify(pack));
+check('内置音频包完整（单词 / 正常语速 / 题目 / 对话 / 字母 / 问答）', pack.words === 180 && pack.wordsNormal === 180 && pack.find === 180 && pack.dlg === 60 && pack.letters === 26 && pack.quiz === 20 && pack.police === 'dialogues/police-officer-3.mp3' && pack.ice === 'words/ice-cream.mp3' && pack.findIce === 'find/ice-cream.mp3' && pack.normal === 'words-normal/apple.mp3' && pack.quizQ === 'quiz/mom-q.mp3' && pack.quizR === 'quiz/mom-r1.mp3', JSON.stringify(pack));
 
 const fb = await page.evaluate(async () => {
   const a = window.__fairy.audio;
@@ -357,7 +399,7 @@ check('manifest 可访问且配置正确', !!manifest && manifest.display === 's
 
 await page.evaluate(async () => { await navigator.serviceWorker.ready; });
 let cacheInfo = { keys: [], total: 0 };
-for (let i = 0; i < 40; i++) {
+for (let i = 0; i < 90; i++) {
   cacheInfo = await page.evaluate(async () => {
     const keys = await caches.keys();
     let total = 0;

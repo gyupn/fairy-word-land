@@ -102,10 +102,14 @@ const card = await page.evaluate(() => ({
   ipaShown: document.getElementById('wcIpa').style.display !== 'none',
   show: document.getElementById('wordCard').classList.contains('show'),
   ipaTotal: Object.keys(window.__fairy.ui.phonetics).length,
-  ipaMissing: [...new Set(window.__fairy.world.items.map((i) => i.data.word))].filter((w) => !window.__fairy.ui.phonetics[w]),
+  wordCount: window.__fairy.allWords.length,
+  ipaMissing: window.__fairy.allWords.map((w) => w.word).filter((w) => !window.__fairy.ui.phonetics[w]),
 }));
-check('P1-5', '单词卡显示音标，124 个单词音标齐全', card.show && card.en === 'apple' && card.ipa === '/ˈæpl/' && card.ipaShown && card.ipaTotal === 124 && card.ipaMissing.length === 0, JSON.stringify({ ipa: card.ipa, total: card.ipaTotal, missing: card.ipaMissing }));
+check('P1-5', '单词卡显示音标，全部单词（含室内词）音标齐全', card.show && card.en === 'apple' && card.ipa === '/ˈæpl/' && card.ipaShown && card.ipaTotal === card.wordCount && card.wordCount >= 180 && card.ipaMissing.length === 0, JSON.stringify({ ipa: card.ipa, total: card.ipaTotal, words: card.wordCount, missing: card.ipaMissing }));
 await shot('71-p1-wordcard');
+// 无头环境截图较慢，若单词卡已自动收起则重新展示，保证后续点击真实命中按钮
+await page.evaluate(() => { const F = window.__fairy; if (F.ui._lastWord) F.ui.showWord(F.ui._lastWord); });
+await wait(200);
 
 // 字母拼读：字母用独立音频元素逐个完整播放（约 1.4–1.8s/个），读完 5 个字母后再读整个单词
 await page.click('#btnSpell');
@@ -181,7 +185,11 @@ for (let i = 0; i < 25; i++) {
 }
 await shot('72-p1-recording');
 check('P1-6', '点击跟读开始录音并显示录音条', rec1.active && rec1.bar && /录音中/.test(rec1.text) && rec1.stopShown, JSON.stringify(rec1));
-await page.click('#recStop');
+await shot('72-p1-recording').catch(() => {});
+// 录音最长 5 秒自动结束：无头环境截图较慢时可能已自动停止，此时无需再点停止
+if (await page.evaluate(() => !!(window.__fairy.recorder && window.__fairy.recorder.active))) {
+  await page.click('#recStop', { timeout: 5000 }).catch(() => {});
+}
 // 停止录音 → 生成回放地址（无头环境 MediaRecorder 收尾较慢，轮询最多 8 秒）
 let rec2 = { url: '', recorder: null, toast: '' };
 for (let i = 0; i < 32; i++) {

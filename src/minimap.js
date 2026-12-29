@@ -3,9 +3,8 @@ import { CATEGORIES } from './layout.js';
 import { PATHS, WORLD_RADIUS } from './world.js';
 
 const TAU = Math.PI * 2;
-const HALF = 48;            // 静态地图覆盖的世界半径（米）：[-48, 48]
 const S = 768;              // 静态地图像素尺寸（足够清晰，又省内存与绘制开销）
-const PPM = S / (HALF * 2); // 静态地图像素 / 米
+// 说明：静态地图覆盖半径（室外 48 米 / 室内 7.6 米）与每米像素随场景变化，见 setWorld()
 
 // 主要区域（与 world.js 的 CLEAR 对应，换成了更适合地图的配色）
 const ZONES = [
@@ -32,9 +31,9 @@ function rngSeed(seed) {
   };
 }
 
-function ellipse(ctx, x, z, rx, rz, fill, stroke, lw) {
+function ellipse(ctx, ppm, x, z, rx, rz, fill, stroke, lw) {
   ctx.beginPath();
-  ctx.ellipse(S / 2 + x * PPM, S / 2 + z * PPM, rx * PPM, rz * PPM, 0, 0, TAU);
+  ctx.ellipse(S / 2 + x * ppm, S / 2 + z * ppm, rx * ppm, rz * ppm, 0, 0, TAU);
   if (fill) { ctx.fillStyle = fill; ctx.fill(); }
   if (stroke) { ctx.lineWidth = lw || 4; ctx.strokeStyle = stroke; ctx.stroke(); }
 }
@@ -43,15 +42,33 @@ export class Minimap {
   constructor(canvas, world, opts = {}) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
-    this.world = world;
-    this.viewRadius = opts.viewRadius || 23; // 以人物为中心，显示周围约 23 米的半径
+    this.opts = opts;
     this.cssSize = 0;
     this.dpr = 1;
     this.last = { x: 0, z: 0, yaw: 0, heading: 0, markers: 0, expanded: false };
     this._sig = '';
     this._t = -1;
     this.expanded = false; // 是否展开为全图总览（点击小地图切换）
-    this._static = this._buildStatic();
+    this.setWorld(world);
+  }
+
+  /** 切换场景时重建底图：室外（48 米半径圆形世界）/ 室内（房间、墙、门与家具） */
+  setWorld(world) {
+    this.world = world;
+    const ms = (world && world.mapSpec) || { type: 'outdoor' };
+    this.mapSpec = ms;
+    this.mapType = ms.type === 'interior' ? 'interior' : 'outdoor';
+    this.half = this.mapType === 'interior' ? (ms.half || 8) : 48; // 静态地图覆盖半径（米）
+    this.viewRadius = this.mapType === 'interior'
+      ? (ms.viewRadius || 6.5)
+      : ((this.opts && this.opts.viewRadius) || 23); // 局部雷达半径
+    this.mapRadius = this.mapType === 'interior' ? (ms.mapRadius || 7.5) : WORLD_RADIUS;
+    this.ppm = S / (this.half * 2); // 静态地图像素 / 米
+    this._static = this.mapType === 'interior' ? this._buildStaticInterior() : this._buildStaticOutdoor();
+    this._sig = '';
+    this._t = -1;
+    this.expanded = false;
+    this.last = { x: 0, z: 0, yaw: 0, heading: 0, markers: 0, expanded: false };
   }
 
   /** 切换全图总览 / 局部雷达模式 */
@@ -78,8 +95,94 @@ export class Minimap {
     return true;
   }
 
-  // ---------------------------------------------------------- 静态地图（只画一次）
-  _buildStatic() {
+  // ---------------------------------------------------------- 静态地图（只画一次）：室内平面图
+  _buildStaticInterior() {
+    const PPM = this.ppm;
+    const ms = this.mapSpec || {};
+    const c = document.createElement('canvas');
+    c.width = S;
+    c.height = S;
+    const ctx = c.getContext('2d');
+    const cx = S / 2;
+    const cy = S / 2;
+    const X = (v) => cx + v * PPM;
+    const Z = (v) => cy + v * PPM;
+
+    // 屋外草地
+    ctx.fillStyle = '#8ed269';
+    ctx.fillRect(0, 0, S, S);
+
+    // 房间地板
+    for (const r of ms.rooms || []) {
+      ctx.fillStyle = r.color || '#f0d6a8';
+      ctx.fillRect(X(r.minX), Z(r.minZ), (r.maxX - r.minX) * PPM, (r.maxZ - r.minZ) * PPM);
+    }
+
+    // 地板纹理：木地板横线 / 瓷砖网格
+    ctx.save();
+    ctx.strokeStyle = 'rgba(150, 110, 70, 0.16)';
+    ctx.lineWidth = 2;
+    for (const r of ms.rooms || []) {
+      const tile = /kitchen|bathroom|entry/.test(r.id || r.name || '') || /厨房|卫生间|玄关/.test(r.name || '');
+      if (tile) {
+        ctx.strokeStyle = 'rgba(120, 150, 170, 0.22)';
+        const step = 0.6 * PPM;
+        for (let x = X(r.minX) + step; x < X(r.maxX); x += step) { ctx.beginPath(); ctx.moveTo(x, Z(r.minZ)); ctx.lineTo(x, Z(r.maxZ)); ctx.stroke(); }
+        for (let z = Z(r.minZ) + step; z < Z(r.maxZ); z += step) { ctx.beginPath(); ctx.moveTo(X(r.minX), z); ctx.lineTo(X(r.maxX), z); ctx.stroke(); }
+      } else {
+        ctx.strokeStyle = 'rgba(150, 110, 70, 0.18)';
+        const step = 0.5 * PPM;
+        for (let z = Z(r.minZ) + step; z < Z(r.maxZ); z += step) { ctx.beginPath(); ctx.moveTo(X(r.minX), z); ctx.lineTo(X(r.maxX), z); ctx.stroke(); }
+      }
+    }
+    ctx.restore();
+
+    // 家具点位（按分类着色圆点）
+    const catColor = {};
+    for (const k of Object.keys(CATEGORIES)) catColor[k] = CATEGORIES[k].color;
+    for (const it of (this.world && this.world.items) || []) {
+      const d = it.data;
+      const x = X(it.baseX);
+      const y = Z(it.baseZ);
+      const rr = Math.max(8, (d.collide || 0) * PPM * 0.45 + 7);
+      ctx.beginPath();
+      ctx.arc(x, y, rr, 0, TAU);
+      ctx.fillStyle = catColor[d.cat] || '#ffffff';
+      ctx.globalAlpha = 0.92;
+      ctx.fill();
+      ctx.globalAlpha = 1;
+      ctx.lineWidth = 2.5;
+      ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+      ctx.stroke();
+    }
+
+    // 墙体（先描深色外框再描浅色内芯，看起来像平面图墙线）
+    for (const pass of [0, 1]) {
+      ctx.lineCap = 'round';
+      for (const w of ms.walls || []) {
+        ctx.beginPath();
+        ctx.moveTo(X(w.x1), Z(w.z1));
+        ctx.lineTo(X(w.x2), Z(w.z2));
+        ctx.lineWidth = pass === 0 ? 15 : 7;
+        ctx.strokeStyle = pass === 0 ? '#7a5a44' : '#fdf6ea';
+        ctx.stroke();
+      }
+    }
+
+    // 入户门标记（🚪）
+    if (ms.door) {
+      ctx.font = `46px ${EMOJI_FONT}`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('🚪', X(ms.door.x), Z(ms.door.z) - 14);
+    }
+
+    return c;
+  }
+
+  // ---------------------------------------------------------- 静态地图（只画一次）：室外
+  _buildStaticOutdoor() {
+    const PPM = this.ppm;
     const c = document.createElement('canvas');
     c.width = S;
     c.height = S;
@@ -123,7 +226,7 @@ export class Minimap {
 
     // 区域底色
     for (const z of ZONES) {
-      ellipse(ctx, z.x, z.z, z.r || z.rx, z.r || z.rz, z.fill, z.stroke, 5);
+      ellipse(ctx, PPM, z.x, z.z, z.r || z.rx, z.r || z.rz, z.fill, z.stroke, 5);
     }
 
     // 运动场：白色边线 + 中线 + 中圈
@@ -157,9 +260,9 @@ export class Minimap {
     }
 
     // 池塘（沙岸 + 水面 + 波纹 + 荷叶）
-    ellipse(ctx, -15, 4.6, 8.2, 5.9, '#f2ddb0', '#e2c790', 4);
-    ellipse(ctx, -15, 4.6, 6.6, 4.5, '#63cdf0', '#4fb9e0', 4);
-    ellipse(ctx, -15.4, 4.1, 4.4, 2.7, 'rgba(255,255,255,0.28)', null);
+    ellipse(ctx, PPM, -15, 4.6, 8.2, 5.9, '#f2ddb0', '#e2c790', 4);
+    ellipse(ctx, PPM, -15, 4.6, 6.6, 4.5, '#63cdf0', '#4fb9e0', 4);
+    ellipse(ctx, PPM, -15.4, 4.1, 4.4, 2.7, 'rgba(255,255,255,0.28)', null);
     ctx.save();
     ctx.strokeStyle = 'rgba(255,255,255,0.75)';
     ctx.lineWidth = 3;
@@ -314,12 +417,12 @@ export class Minimap {
     ctx.fillRect(0, 0, size, size);
 
     // 旋转 + 缩放后的静态地图（人物始终位于地图中心）
-    const k = ppm / PPM;
+    const k = ppm / this.ppm;
     ctx.save();
     ctx.translate(half, half);
     ctx.rotate(yaw);
     ctx.scale(k, k);
-    ctx.drawImage(this._static, -(S / 2 + x * PPM), -(S / 2 + z * PPM));
+    ctx.drawImage(this._static, -(S / 2 + x * this.ppm), -(S / 2 + z * this.ppm));
     ctx.restore();
 
     // 视野扇形（镜头前方 = 地图上方）
@@ -417,7 +520,7 @@ export class Minimap {
   _drawOverview(ctx, size, x, z, yaw, heading, markers, t) {
     const half = size / 2;
     const k = size / S;      // 静态图像素 → 屏幕 CSS 像素
-    const ppm = PPM * k;     // 屏幕 CSS 像素 / 米
+    const ppm = this.ppm * k; // 屏幕 CSS 像素 / 米
     const wx = (v) => half + v * ppm;
     const wz = (v) => half + v * ppm;
 
@@ -439,7 +542,7 @@ export class Minimap {
     }
     ctx.clip();
 
-    // 整张静态地图（覆盖 ±48 米，北朝上，不随镜头旋转）
+    // 整张静态地图（北朝上，不随镜头旋转）
     ctx.fillStyle = '#74b563';
     ctx.fillRect(0, 0, size, size);
     ctx.drawImage(this._static, 0, 0, S, S, 0, 0, size, size);
@@ -466,7 +569,7 @@ export class Minimap {
     ctx.restore();
 
     // 任务 / 引导目标标记（贴在世界圆盘边缘内）
-    const lim = WORLD_RADIUS - 1.2;
+    const lim = this.mapRadius - 1.2;
     for (const m of markers) {
       let mx = m.x;
       let mz = m.z;
