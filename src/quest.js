@@ -99,9 +99,15 @@ export class Quest {
     this.targetItem = t;
     if (t) {
       const dots = this.queue.map((_, i) => (i < this.index ? 'done' : i === this.index ? 'now' : ''));
-      this.d.ui.updateQuestBar({ sub: '听一听，找到它！', dots });
+      this.d.ui.updateQuestBar({ sub: this._subFor(t), dots });
       this._speakPrompt();
     }
+  }
+
+  /** 任务条副标题：目标在哪个场地/房间就提示“去 XX 找一找”（B9） */
+  _subFor(item) {
+    const zn = item && this.d.zoneName ? this.d.zoneName(item) : '';
+    return zn ? `去${zn}找一找` : '听一听，找到它！';
   }
 
   // ------------------------------------------------------------ 出题
@@ -233,7 +239,7 @@ export class Quest {
     }
     this._ringT = 0;
     const dots = this.queue.map((_, i) => (i < this.index ? 'done' : i === this.index ? 'now' : ''));
-    this.d.ui.updateQuestBar({ sub: '听一听，找到它！', dots });
+    this.d.ui.updateQuestBar({ sub: this._subFor(this.targetItem), dots });
     this._speakPrompt();
     const p = this.d.progress[word] || (this.d.progress[word] = { seen: 0, right: 0, wrong: 0, level: 0, due: 0, last: 0 });
     p.seen++;

@@ -512,3 +512,13 @@ git push origin main
 ![GitHub 提交记录](images/gh-commits.png)
 
 > 图：GitHub 仓库 `main` 分支的提交记录（`7c4175d` → `911a161` → `f32a99f`），每次推送 `main` 都会触发一次生产部署。
+
+
+---
+
+## v2 地图扩展（2026-12-30）
+
+- 本次为纯前端内容与体验更新，**部署方式不变**（GitHub `main` 推送后 Cloudflare Pages 自动 `npm run build` 并发布，约 15–30 秒；也可 `npm run pack` 生成 zip 后 Direct Upload）。
+- 规模：室外可活动半径 54m、14 个场地、281 件可点击物品 / 24 位人物；室内 19.6×13.2m、11 个房间、150 件物品；全站 312 个单词、1154 条音频（约 14.05MB）。
+- 缓存：首访仍只预缓存核心 + 室外音频（758 项，约 9.5MB）；室内 405 条音频（135 个室内独有词）放在 `sw.js` 的 `LAZY` 列表，首次进屋时按需缓存并由页面发送 `WARM_INDOOR` 后台补齐，未进屋不下载。`tools/pack.py` 已同时打包 `LAZY`，zip 约 9.22MB。
+- 验证：`node tools/audit-layout.mjs`（16 项通过 + 1 项历史 emoji 重复警告）、`node tools/p5.mjs`（39 项）、以及 p0–p4 / interact / update 全量回归；详见 `docs/EXPANSION.md`、`docs/audit-layout-report.md`、`docs/REVIEW-FIXES-2026-12-30.md`。

@@ -80,7 +80,7 @@ const PRECACHE = __PRECACHE__;
 const LAZY = __LAZY__;
 let warming = false;
 
-// 后台补齐：进入室内时优先调用；首访安装完成 6 秒后也会在空闲时慢慢补齐（失败不影响使用）
+// 后台补齐：只在页面进入室内时收到 WARM_INDOOR 才触发（首访未进屋不下载室内音频，失败不影响使用）
 async function warmLazy() {
   if (warming || !LAZY.length) return;
   warming = true;
@@ -123,7 +123,6 @@ self.addEventListener('activate', (event) => {
     for (const c of list) {
       try { c.postMessage({ type: 'SW_UPDATED', version: VERSION }); } catch (e) { /* ignore */ }
     }
-    setTimeout(() => { warmLazy(); }, 6000);
   })());
 });
 

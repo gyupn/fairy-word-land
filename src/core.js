@@ -437,3 +437,13 @@ export function mergeStatic(root) {
   root.add(merged);
   return merged;
 }
+
+/** 由布局物品生成实际碰撞圆：支持 colliders 多圆（按 ry 旋转），否则退回单圆 collide */
+export function itemColliders(d) {
+  if (Array.isArray(d.colliders) && d.colliders.length) {
+    const cs = Math.cos(d.ry || 0);
+    const sn = Math.sin(d.ry || 0);
+    return d.colliders.map(([dx, dz, r]) => ({ x: d.x + dx * cs + dz * sn, z: d.z - dx * sn + dz * cs, r }));
+  }
+  return d.collide > 0 ? [{ x: d.x, z: d.z, r: d.collide }] : [];
+}

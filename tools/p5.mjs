@@ -126,6 +126,28 @@ const npcInfo = await page.evaluate(() => {
 check('P5-5', '4 位新人物（公主/园丁/饲养员/救生员）均有 3 条独白 + 问答，音频完整', npcInfo.bad.length === 0 && npcInfo.total === 24, JSON.stringify(npcInfo));
 
 // ============================================================ 点击新场地物品
+/** 点世界坐标 (x,y,z) 处的屏幕投影（用于验证贴墙叠放 / 区域型目标 / 门垫等精确拾取） */
+async function tapWorldPoint(pt, setup) {
+  if (setup) await page.evaluate(setup);
+  await wait(1600);
+  const res = await page.evaluate(([x, y, z]) => {
+    const F = window.__fairy;
+    const v = new F.THREE.Vector3(x, y, z).project(F.camera);
+    const cx = (v.x * 0.5 + 0.5) * innerWidth, cy = (-v.y * 0.5 + 0.5) * innerHeight;
+    const before = F.audio.playCount;
+    F.handleTap(cx, cy, performance.now());
+    const card = document.getElementById('wordCard');
+    const last = F.audio.lastPlayed || {};
+    return {
+      cx: +cx.toFixed(0), cy: +cy.toFixed(0), inView: v.z < 1 && v.z > -1 && Math.abs(v.x) < 1 && Math.abs(v.y) < 1,
+      card: card.classList.contains('show'), en: document.getElementById('wcEn').textContent,
+      lastWord: last.key && last.key.word, lastPath: last.path, played: F.audio.playCount > before, scene: F.sceneId, activePortal: !!F.activePortal,
+    };
+  }, pt);
+  await wait(250);
+  return res;
+}
+
 async function tapWord(word) {
   const prep = await page.evaluate((w) => {
     const F = window.__fairy;
@@ -183,6 +205,20 @@ for (const [id, word, scene] of [
   if (id === 'P5-9') await shot('p5-beach');
 }
 
+// ============================================================ P5-30 沙滩区域点击（湖面偏离中心 1.9m 处仍能读到 beach）
+{
+  const r = await tapWorldPoint([-44.8, 0.08, 0.5], () => {
+    const F = window.__fairy;
+    F.avatar.setPosition(-36.2, 0.6);
+    F.avatar.faceTo(-43, 0);
+    F.setCamView(Math.PI / 2, 0.62);
+    F.setCamZoom(1.1);
+  });
+  check('P5-30', '阳光沙滩：点击湖面（偏离中心约 1.9m）仍命中“沙滩”并播放 beach 音频（区域命中，且不抢贝壳等小物品）',
+    r.card && r.en === 'beach' && r.lastWord === 'beach' && r.lastPath === 'words/beach.mp3', JSON.stringify(r));
+  await shot('p5-beach-area');
+}
+
 // ============================================================ 新人物双击对话
 {
   await page.evaluate(() => {
@@ -191,7 +227,7 @@ for (const [id, word, scene] of [
     F.avatar.faceTo(3.0, -41.6);
     F.setCamView(Math.atan2(0.4, 2.0), 0.55);
   });
-  await wait(950);
+  await wait(2200);
   const dlg = await page.evaluate(() => {
     const F = window.__fairy;
     const it = F.world.items.find((i) => i.data.kind === 'npc' && i.data.word === 'princess');
@@ -239,11 +275,13 @@ const qOut = await page.evaluate(() => {
   const allPresent = picked.every((w) => present.has(w));
   F.quest.start();
   const t = F.quest.targetItem;
-  const info = { picked: picked.length, allPresent, hasTarget: !!t, targetInWorld: !!t && F.world.items.includes(t), targetWord: F.quest.targetWord };
+  const zone = t ? F.zoneNameOf(t) : '';
+  const sub = document.getElementById('qbSub').textContent;
+  const info = { picked: picked.length, allPresent, hasTarget: !!t, targetInWorld: !!t && F.world.items.includes(t), targetWord: F.quest.targetWord, zone, sub, zoneOk: !zone || (sub.includes(zone) && sub.startsWith('去')) };
   F.quest.stop(true);
   return info;
 });
-check('P5-13', '室外听音找物只从当前场景出题（含新场地词），开始任务即有有效目标', qOut.allPresent && qOut.hasTarget && qOut.targetInWorld, JSON.stringify(qOut));
+check('P5-13', '室外听音找物只从当前场景出题，开始任务即有有效目标，任务条提示“去<场地>找一找”', qOut.allPresent && qOut.hasTarget && qOut.targetInWorld && qOut.zoneOk, JSON.stringify(qOut));
 
 // ============================================================ 进屋
 await page.evaluate(() => {
@@ -271,15 +309,67 @@ const homeInfo = await page.evaluate(() => {
     const p = target ? F.nav.findPath(w.layout.spawn.x, w.layout.spawn.z, target.x, target.z) : [];
     return { name: r.name, ok: p.length > 0 };
   });
+  let inst = 0;
+  w.scene.traverse((o) => { if (o.isInstancedMesh) inst++; });
   return {
     scene: F.sceneId, items: w.items.length, rooms: rooms.length, doors: w.layout.doors.length, routes,
     cam: { r: F.camRadius, pitch: +F.camPitchBase.toFixed(2) }, mapHalf: F.minimap.half, mapType: F.minimap.mapType,
+    calls: F.renderer.info.render.calls, inst,
   };
 });
 check('P5-14', '进屋：150 件物品 / 11 个房间 / 16 个门洞，相机与室内小地图参数切换',
   homeInfo.scene === 'home' && homeInfo.items === 150 && homeInfo.rooms === 11 && homeInfo.doors === 16 && homeInfo.mapType === 'interior' && homeInfo.mapHalf === 12.6,
   JSON.stringify({ scene: homeInfo.scene, items: homeInfo.items, rooms: homeInfo.rooms, doors: homeInfo.doors, cam: homeInfo.cam, mapHalf: homeInfo.mapHalf }));
+check('P5-14b', '室内阴影合并为 InstancedMesh（1 次 draw call），室内 draw calls ≤ 130', homeInfo.inst >= 1 && homeInfo.calls <= 130, JSON.stringify({ calls: homeInfo.calls, inst: homeInfo.inst }));
 check('P5-15', '室内 11 个房间全部可从玄关出生点寻路到达', homeInfo.routes.every((r) => r.ok), JSON.stringify(homeInfo.routes));
+
+// ============================================================ 室内精确拾取回归（B1/B2/B13）
+{
+  // 门垫：站在门口（activePortal 为真）点门垫，应读 doormat 而不是出门
+  const r = await tapWorldPoint([1.3, 0.06, 6.05], () => {
+    const F = window.__fairy;
+    F.avatar.setPosition(1.3, 5.45);
+    F.avatar.faceTo(1.3, 6.05);
+    F.setCamView(0, 0.66);
+    F.setCamZoom(1);
+  });
+  check('P5-31', '室内门口：靠近门（出现出门提示）时点门垫仍读 doormat，不会误触发出门',
+    r.activePortal && r.scene === 'home' && r.card && r.en === 'doormat' && r.lastWord === 'doormat' && r.lastPath === 'words/doormat.mp3',
+    JSON.stringify(r));
+  // 主卧：窗帘（左侧布帘）与窗户（中间露出部分）都能分别点中
+  const rCurtain = await tapWorldPoint([-8.45 - 0.62, 1.55, -6.4], () => {
+    const F = window.__fairy;
+    F.avatar.setPosition(-8.45, -4.6);
+    F.avatar.faceTo(-8.45, -6.4);
+    F.setCamView(0, 0.72);
+    F.setCamZoom(1);
+  });
+  const rWindow = await tapWorldPoint([-8.45, 1.55, -6.42], null);
+  check('P5-32', '主卧：点窗帘布帘读 curtain、点中间窗户读 window（贴墙叠放不再互相抢点击）',
+    rCurtain.card && rCurtain.en === 'curtain' && rCurtain.lastWord === 'curtain' && rWindow.card && rWindow.en === 'window' && rWindow.lastWord === 'window',
+    JSON.stringify({ curtain: rCurtain, window: rWindow }));
+  // 卫生间：浴帘（左侧半开）与淋浴都能分别点中
+  const rCurt = await tapWorldPoint([6.02, 1.45, -0.48], () => {
+    const F = window.__fairy;
+    F.avatar.setPosition(6.3, 0.4);
+    F.avatar.faceTo(6.3, -0.8);
+    F.setCamView(0, 0.72);
+    F.setCamZoom(1);
+  });
+  const rShower = await tapWorldPoint([6.6, 1.05, -1.0], null);
+  check('P5-33', '卫生间：点半开浴帘读 shower curtain、点淋浴主体读 shower（两者都能点中）',
+    rCurt.card && rCurt.en === 'shower curtain' && rCurt.lastWord === 'shower curtain' && rShower.card && rShower.en === 'shower' && rShower.lastWord === 'shower',
+    JSON.stringify({ curtain: rCurt, shower: rShower }));
+  // 点屋外地面（隔着南墙）不应产生寻路目标
+  const wallClick = await page.evaluate(() => {
+    const F = window.__fairy;
+    const v = new F.THREE.Vector3(1.3, 0.05, 7.6).project(F.camera);
+    const cx = (v.x * 0.5 + 0.5) * innerWidth, cy = (-v.y * 0.5 + 0.5) * innerHeight;
+    F.handleTap(cx, cy, performance.now());
+    return { walk: F.walkTarget, scene: F.sceneId };
+  });
+  check('P5-34', '室内点墙外/屋外地面被忽略（不会产生走到屋外的寻路目标）', wallClick.walk === null && wallClick.scene === 'home', JSON.stringify(wallClick));
+}
 
 // ============================================================ 室内新物品点击（11 个房间抽样）
 let firstHomeShot = true;
@@ -303,10 +393,13 @@ const qIn = await page.evaluate(() => {
   F.quest.start();
   const t = F.quest.targetItem;
   const ok = !!t && F.world.items.includes(t);
+  const zone = t ? F.zoneNameOf(t) : '';
+  const sub = document.getElementById('qbSub').textContent;
+  const zoneOk = !zone || (sub.includes(zone) && sub.startsWith('去'));
   F.quest.stop(true);
-  return { picked: picked.length, allPresent, hasTarget: ok };
+  return { picked: picked.length, allPresent, hasTarget: ok, zone, sub, zoneOk };
 });
-check('P5-27', '室内听音找物只从室内物品出题，开始任务即有有效目标', qIn.allPresent && qIn.hasTarget, JSON.stringify(qIn));
+check('P5-27', '室内听音找物只从室内物品出题，开始任务即有有效目标，任务条提示“去<房间>找一找”', qIn.allPresent && qIn.hasTarget && qIn.zoneOk, JSON.stringify(qIn));
 
 const back = await page.evaluate(() => {
   const F = window.__fairy;
@@ -323,6 +416,35 @@ const backInfo = await page.evaluate(() => {
   return { scene: F.sceneId, kind: F.world.kind, x: +p.x.toFixed(1), z: +p.z.toFixed(1), items: F.world.items.length };
 });
 check('P5-28', '室内走到门口点「出门」回到室外，场景与位置恢复正常', backInfo.scene === 'town' && backInfo.kind === 'outdoor' && backInfo.items >= 275, JSON.stringify(backInfo));
+const navBack = await page.evaluate(() => {
+  const F = window.__fairy;
+  const p = F.avatar.position;
+  return { hasNav: !!F.nav, pathLen: F.walkTo(0, 8.6), scene: F.sceneId };
+});
+check('P5-28b', '出门回到室外后点地寻路仍可用（nav 未丢失）', navBack.hasNav && navBack.pathLen > 0, JSON.stringify(navBack));
+
+// ============================================================ P5-35/36 首页文案与城堡多碰撞圆
+const copy = await page.evaluate(() => document.querySelector('.home-features').textContent.replace(/\s+/g, ' '));
+check('P5-35', '首页文案与新规模一致（300+ 生活单词 / 24 位人物对话）', copy.includes('300+ 生活单词') && copy.includes('24 位人物对话'), copy);
+const castleCol = await page.evaluate(() => {
+  const F = window.__fairy;
+  const castle = F.townWorld.items.find((i) => i.data.word === 'castle');
+  return {
+    cornerBlocked: !F.nav.isWalkable(3.2, -44.0), // 旧单圆碰撞时可走进去的角部
+    frontOpen: F.nav.isWalkable(0, -41.5),
+    cols: F.townWorld.colliders.filter((c) => Math.hypot(c.x - castle.baseX, c.z - castle.baseZ) < 4.5).length,
+  };
+});
+check('P5-36', '城堡使用多碰撞圆：四角不再能穿入、正门台阶前仍可通行', castleCol.cornerBlocked && castleCol.frontOpen && castleCol.cols >= 4, JSON.stringify(castleCol));
+
+const perfOut = await page.evaluate(() => {
+  const F = window.__fairy;
+  let inst = 0;
+  F.townWorld.scene.traverse((o) => { if (o.isInstancedMesh) inst++; });
+  const bubbles = F.world.items.filter((i) => i.data.kind === 'npc' && i.bubble && i.bubble.visible).length;
+  return { calls: F.renderer.info.render.calls, tris: F.renderer.info.render.triangles, inst, bubbles };
+});
+check('P5-37', '室外阴影合并为 InstancedMesh、远处人物气泡隐藏：室外 draw calls ≤ 380', perfOut.inst >= 1 && perfOut.calls <= 380 && perfOut.bubbles <= 14, JSON.stringify(perfOut));
 
 check('P5-29', '整个扩展流程无页面错误', errors.length === 0, errors.slice(0, 3).join(' | '));
 

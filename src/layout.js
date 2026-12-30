@@ -53,6 +53,8 @@ function it(word, zh, emoji, cat, make, x, z, opts = {}) {
     shadow: opts.shadow ?? 0,
     phase: opts.phase ?? 0,
     hitR: opts.hitR ?? 0, // 屏幕空间点击容错半径（px），0 表示默认
+    colliders: opts.colliders ?? null, // 可选：多碰撞圆 [[dx,dz,r],...]（按 ry 旋转），用于大矩形物件
+    pickRadius: opts.pickRadius ?? 0, // 区域型目标（如沙滩）的 3D 命中半径（米），仅在没有点中具体物品时生效
     tts: opts.tts ?? word,
   };
 }
@@ -217,8 +219,8 @@ export const ITEMS = [
 
   // ============================================================ 游乐场（东南）
   it('slide', '滑梯', '🛝', 'toy', makeSlide, 25.0, 26.0, { ry: 2.6, collide: 1.0, shadow: 1.3 }),
-  it('swing', '秋千', '🎠', 'toy', makeSwing, 30.5, 25.0, { ry: -0.6, collide: 1.25, shadow: 1.4 }),
-  it('seesaw', '跷跷板', '⚖️', 'toy', makeSeesaw, 27.5, 31.0, { ry: 0.3, collide: 1.0, shadow: 1.2 }),
+  it('swing', '秋千', '🎡', 'toy', makeSwing, 30.5, 25.0, { ry: -0.6, collide: 1.25, shadow: 1.4 }),
+  it('seesaw', '跷跷板', '🤸', 'toy', makeSeesaw, 27.5, 31.0, { ry: 0.3, collide: 1.0, shadow: 1.2 }),
   it('xylophone', '木琴', '🎵', 'toy', makeXylophone, 29.8, 29.6, { ry: -0.5, collide: 0.45, shadow: 0.55 }),
   it('ball', '皮球', '⚽', 'toy', makeBall, 22.0, 27.2, { collide: 0.42, shadow: 0.5 }),
   it('balloon', '气球', '🎈', 'toy', makeBalloon, 30.8, 29.8, { collide: 0.3, shadow: 0.35 }),
@@ -296,16 +298,16 @@ export const ITEMS = [
   npc('baby', '宝宝', '👶', { hairStyle: 'short', hairColor: 0xe8b24a, skin: 0xffdcc2, shirt: 0xffe07a, pants: 0xffe07a, hat: 'none' }, -6.6, 7.6, { ry: 0.6, scale: 0.74 }),
 
   // ============================================================ 童话城堡（北外环 0,-43）
-  it('castle', '城堡', '🏰', 'home', makeCastle, 0, -46.0, { collide: 3.2, shadow: 3.4 }),
+  it('castle', '城堡', '🏰', 'home', makeCastle, 0, -46.0, { collide: 3.2, colliders: [[-1.8, -1.0, 2.1], [1.8, -1.0, 2.1], [-1.8, 1.0, 2.1], [1.8, 1.0, 2.1]], shadow: 3.4 }),
   it('tower', '塔楼', '🗼', 'home', makeTower, -7.2, -47.5, { ry: 0.4, collide: 1.0, shadow: 1.3 }),
-  it('gate', '大门', '🚪', 'home', makeGate, 5.8, -42.2, { ry: -0.5, collide: 0.9, shadow: 1.1 }),
+  it('gate', '大门', '⛩️', 'home', makeGate, 5.8, -42.2, { ry: -0.5, collide: 0.9, colliders: [[-1.25, 0, 0.5], [1.25, 0, 0.5], [0, 0, 0.45]], shadow: 1.1 }),
   it('flag', '旗帜', '🚩', 'home', makeFlag, -2.6, -35.2, { ry: 0.1, collide: 0.25, shadow: 0.4 }),
   it('flag', '旗帜', '🚩', 'home', makeFlag, 2.6, -35.2, { ry: -0.1, collide: 0.25, shadow: 0.4 }),
   it('flag', '旗帜', '🚩', 'home', makeFlag, -6.8, -40.2, { ry: 0.3, collide: 0.25, shadow: 0.4 }),
   it('crown', '王冠', '👑', 'toy', makeCrown, 5.2, -39.4, { ry: -0.4, collide: 0.3, shadow: 0.4 }),
   it('treasure', '宝藏', '💰', 'toy', makeTreasure, -5.4, -39.6, { ry: 0.4, collide: 0.45, shadow: 0.55 }),
-  it('bridge', '小桥', '🌉', 'home', makeBridge, -8.4, -38.6, { ry: 0.5, collide: 0.8, shadow: 0.9 }),
-  it('carriage', '马车', '🎠', 'toy', makeCarriage, 6.4, -45.8, { ry: -0.6, collide: 1.2, shadow: 1.3 }),
+  it('bridge', '小桥', '🌉', 'home', makeBridge, -8.4, -38.6, { ry: 0.5, collide: 0.8, colliders: [[-1.05, 0, 0.62], [0, 0, 0.62], [1.05, 0, 0.62]], shadow: 0.9 }),
+  it('carriage', '马车', '🐎', 'toy', makeCarriage, 6.4, -45.8, { ry: -0.6, collide: 1.2, colliders: [[0, -0.55, 0.85], [0, 0.6, 0.85]], shadow: 1.3 }),
   it('unicorn', '独角兽', '🦄', 'toy', makeUnicorn, -4.2, -41.8, { ry: 0.5, collide: 0.5, shadow: 0.65 }),
   it('wand', '魔法棒', '🪄', 'toy', makeWand, 2.4, -39.6, { ry: 0.2, collide: 0.25, shadow: 0.35 }),
   it('hot air balloon', '热气球', '🎈', 'toy', makeHotAirBalloon, 9.2, -40.4, { ry: 0.3, collide: 0.7, shadow: 1.2 }),
@@ -331,10 +333,10 @@ export const ITEMS = [
   it('sunflower', '向日葵', '🌻', 'nature', makeSunflower, 47.6, -1.6, { ry: 1.3, collide: 0.3, shadow: 0.4 }),
   it('rose', '玫瑰', '🌹', 'nature', makeRose, 39.2, -2.8, { ry: 0.3, collide: 0.4, shadow: 0.5 }),
   it('tulip', '郁金香', '🌷', 'nature', makeTulip, 41.0, 0.8, { ry: 0.4, collide: 0.3, shadow: 0.4 }),
-  it('watering can', '洒水壶', '🚿', 'home', makeWateringCan, 40.4, 1.8, { ry: 0.6, collide: 0.3, shadow: 0.4 }),
+  it('watering can', '洒水壶', '🌱', 'home', makeWateringCan, 40.4, 1.8, { ry: 0.6, collide: 0.3, shadow: 0.4 }),
   it('scarecrow', '稻草人', '🧑‍🌾', 'home', makeScarecrow, 40.2, -5.4, { ry: 0.1, collide: 0.45, shadow: 0.6 }),
   it('well', '水井', '⛲', 'home', makeWell, 45.2, -1.2, { ry: -0.3, collide: 0.95, shadow: 1.2 }),
-  npc('gardener', '园丁', '🧑‍🌾', { hairStyle: 'curly', hairColor: 0x4a3426, skin: 0xf6c39c, shirt: 0xfff4e0, pants: 0x6b8f5a, hat: 'cap', hatColor: 0xffd166, apron: 0x7dd87d }, 37.4, -1.2, { ry: 0.8 }),
+  npc('gardener', '园丁', '🪴', { hairStyle: 'curly', hairColor: 0x4a3426, skin: 0xf6c39c, shirt: 0xfff4e0, pants: 0x6b8f5a, hat: 'cap', hatColor: 0xffd166, apron: 0x7dd87d }, 37.4, -1.2, { ry: 0.8 }),
 
   // ============================================================ 动物乐园（南外环 0,43）
   it('giraffe', '长颈鹿', '🦒', 'animal', makeGiraffe, 0.6, 45.4, { ry: 0.1, collide: 0.9, shadow: 1.2 }),
@@ -353,11 +355,11 @@ export const ITEMS = [
   it('bench', '长椅', '🪑', 'home', makeBench, -7.8, 40.0, { ry: 1.1, collide: 0.75, shadow: 0.9 }),
   it('lamp', '路灯', '💡', 'home', makeLamp, 7.8, 40.4, { collide: 0.35, shadow: 0.45 }),
   it('flower', '花', '🌼', 'nature', () => makeFlower(0xffd166), 7.2, 48.6, { scale: 1.15 }),
-  npc('zookeeper', '饲养员', '🧑‍🌾', { hairStyle: 'short', hairColor: 0x4a3426, skin: 0xd99a6e, shirt: 0x8fbf6a, pants: 0x5a6b3f, hat: 'cap', hatColor: 0x6f9f4a }, -0.6, 38.6, { ry: 0.2 }),
+  npc('zookeeper', '饲养员', '🐾', { hairStyle: 'short', hairColor: 0x4a3426, skin: 0xd99a6e, shirt: 0x8fbf6a, pants: 0x5a6b3f, hat: 'cap', hatColor: 0x6f9f4a }, -0.6, 38.6, { ry: 0.2 }),
 
   // ============================================================ 阳光沙滩（西外环 -43,0）
-  it('beach', '沙滩', '🏖️', 'nature', makeBeach, -43.0, 0.0, { y: 0.02, hitR: 78 }),
-  it('lighthouse', '灯塔', '🗼', 'home', makeLighthouse, -49.6, -3.8, { ry: 0.5, collide: 1.1, shadow: 1.4 }),
+  it('beach', '沙滩', '🏖️', 'nature', makeBeach, -43.0, 0.0, { y: 0.02, hitR: 78, pickRadius: 7.6 }),
+  it('lighthouse', '灯塔', '🔦', 'home', makeLighthouse, -49.6, -3.8, { ry: 0.5, collide: 1.1, shadow: 1.4 }),
   it('surfboard', '冲浪板', '🏄', 'toy', makeSurfboard, -38.6, -5.2, { ry: 0.4, collide: 0.35, shadow: 0.5 }),
   it('sunglasses', '太阳镜', '🕶️', 'clothing', makeSunglasses, -47.4, 2.2, { ry: -0.4, collide: 0.3, shadow: 0.4 }),
   it('shell', '贝壳', '🐚', 'nature', makeShell, -46.2, -2.2, { ry: 0.3, shadow: 0.2 }),
@@ -368,12 +370,12 @@ export const ITEMS = [
   it('crab', '螃蟹', '🦀', 'animal', makeCrab, -42.2, -4.4, { ry: 0.6, collide: 0.35, shadow: 0.4 }),
   it('seagull', '海鸥', '🕊️', 'animal', makeSeagull, -45.8, -6.2, { ry: 0.5, collide: 0.3, shadow: 0.4 }),
   it('seagull', '海鸥', '🕊️', 'animal', makeSeagull, -38.6, 6.2, { ry: -0.4, collide: 0.3, shadow: 0.4 }),
-  it('spade', '小铲子', '🥄', 'toy', makeSpade, -41.2, 6.6, { ry: 0.2, collide: 0.3, shadow: 0.4 }),
-  it('sandcastle', '沙堡', '🏰', 'toy', makeSandcastle, -36.4, 2.8, { ry: -0.3, scale: 1.15, collide: 0.6, shadow: 0.8 }),
-  npc('lifeguard', '救生员', '🧑‍🚒', { hairStyle: 'short', hairColor: 0x2b2523, skin: 0xd99a6e, shirt: 0xff6b6b, pants: 0x3f7fc4, hat: 'cap', hatColor: 0xffd166 }, -36.8, 5.2, { ry: -0.8 }),
+  it('spade', '小铲子', '⛏️', 'toy', makeSpade, -41.2, 6.6, { ry: 0.2, collide: 0.3, shadow: 0.4 }),
+  it('sandcastle', '沙堡', '🏝️', 'toy', makeSandcastle, -36.4, 2.8, { ry: -0.3, scale: 1.15, collide: 0.6, shadow: 0.8 }),
+  npc('lifeguard', '救生员', '🛟', { hairStyle: 'short', hairColor: 0x2b2523, skin: 0xd99a6e, shirt: 0xff6b6b, pants: 0x3f7fc4, hat: 'cap', hatColor: 0xffd166 }, -36.8, 5.2, { ry: -0.8 }),
 
   // ============================================================ 玩具乐园（东南内环 11,30）
-  it('puppet', '手偶', '🧸', 'toy', makePuppet, 11.0, 30.2, { collide: 0.6, shadow: 0.8 }),
+  it('puppet', '手偶', '🎭', 'toy', makePuppet, 11.0, 30.2, { collide: 0.6, shadow: 0.8 }),
   it('teddy bear', '泰迪熊', '🧸', 'toy', makeTeddy, 7.8, 28.6, { scale: 1.15, collide: 0.45, shadow: 0.6, ry: 0.3 }),
   it('blocks', '积木', '🧱', 'toy', makeBlocks, 14.2, 28.4, { collide: 0.55, shadow: 0.65, ry: -0.2 }),
   it('doll', '娃娃', '🪆', 'toy', makeDoll, 8.4, 32.6, { scale: 1.2, collide: 0.35, shadow: 0.45, ry: 0.2 }),

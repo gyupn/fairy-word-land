@@ -531,7 +531,6 @@ export function makeDoor() {
   part(g, 'box', 0xc98f5a, [0, 1.5, 0.05], { s: [0.68, 0.6, 0.03] });
   part(g, 'box', 0xc98f5a, [0, 0.66, 0.05], { s: [0.68, 0.62, 0.03] });
   part(g, 'sphere', 0xffd166, [0.32, 1.02, 0.09], { s: 0.06 });
-  part(g, 'box', 0xffffff, [0, 2.04, 0], { s: [1.0, 0.08, 0.14] });
   return g;
 }
 

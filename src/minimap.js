@@ -13,7 +13,7 @@ const ZONES = OUTDOOR_ZONES.filter((z) => z.mapFill).map((z) => ({ x: z.x, z: z.
 // 地标（取世界物品自身的 emoji）
 const LANDMARKS = [
   'fountain', 'shop', 'slide', 'sandcastle', 'tent', 'campfire', 'goal', 'house', 'windmill', 'bus',
-  'castle', 'lighthouse', 'hot air balloon', 'well', 'giraffe', 'carriage',
+  'castle', 'lighthouse', 'well', 'giraffe', 'puppet',
 ];
 
 const EMOJI_FONT = '"Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", "Segoe UI Symbol", sans-serif';
@@ -338,18 +338,18 @@ export class Minimap {
     // 地标 emoji
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.font = `54px ${EMOJI_FONT}`;
+    ctx.font = `40px ${EMOJI_FONT}`;
     for (const it of landmarks) {
       const x = cx + it.baseX * PPM;
       const y = cy + it.baseZ * PPM;
       ctx.beginPath();
-      ctx.arc(x, y, 32, 0, TAU);
+      ctx.arc(x, y, 24, 0, TAU);
       ctx.fillStyle = 'rgba(255,255,255,0.86)';
       ctx.fill();
       ctx.lineWidth = 4;
       ctx.strokeStyle = 'rgba(255,255,255,0.95)';
       ctx.stroke();
-      ctx.fillText(it.data.emoji || '⭐', x, y + 2);
+      ctx.fillText(it.data.emoji || '⭐', x, y + 1.5);
     }
 
     // 世界圆盘描边
@@ -548,6 +548,25 @@ export class Minimap {
     ctx.fillStyle = '#74b563';
     ctx.fillRect(0, 0, size, size);
     ctx.drawImage(this._static, 0, 0, S, S, 0, 0, size, size);
+
+    // 新场地短标签（仅展开总览时显示，帮助在 54m 大图上快速定位；B10）
+    const NEW_LABELS = { castle: '城堡', orchard: '果园', zoo: '动物园', beach: '沙滩', toys: '玩具' };
+    ctx.save();
+    ctx.font = 'bold 10px "Segoe UI", Arial, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = 'rgba(255,255,255,0.92)';
+    ctx.fillStyle = '#33415a';
+    for (const zn of OUTDOOR_ZONES) {
+      const label = NEW_LABELS[zn.id];
+      if (!label) continue;
+      const lx = wx(zn.x);
+      const ly = wz(zn.z + (zn.r || 9) + 2.2);
+      ctx.strokeText(label, lx, ly);
+      ctx.fillText(label, lx, ly);
+    }
+    ctx.restore();
 
     const px = wx(x);
     const py = wz(z);

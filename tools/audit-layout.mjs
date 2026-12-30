@@ -25,6 +25,9 @@ const results = [];
 const metrics = [];
 const add = (group, id, ok, detail = '') => { results.push({ group, id, ok, detail }); };
 const fmt = (n) => (Math.round(n * 100) / 100).toString();
+// 碰撞圆：支持 colliders 多圆（按 ry 旋转），否则退回单圆 collide
+const itemCols = (d) => D.itemColliders(d);
+const effR = (d) => d.collide || (d.colliders ? Math.max(...d.colliders.map((c) => c[2])) : 0);
 
 // ============================================================ 通用：网格可达性
 function buildReach(nav, sx, sz) {
@@ -107,11 +110,18 @@ metrics.push(['室外面积', Math.round(Math.PI * WORLD_RADIUS * WORLD_RADIUS),
     for (let j = i + 1; j < click.length; j++) {
       const a = click[i], b = click[j];
       const dist = Math.hypot(a.x - b.x, a.z - b.z);
+      const ra = effR(a), rb = effR(b);
+      // 碰撞圆不重叠（支持多圆）
+      if (ra > 0 && rb > 0) {
+        for (const ca of itemCols(a)) for (const cb of itemCols(b)) {
+          const dd = Math.hypot(ca.x - cb.x, ca.z - cb.z);
+          if (dd < ca.r + cb.r + 0.25 - 1e-6) v.push(`${a.word}↔${b.word} 碰撞圆重叠 d=${fmt(dd)} < ${fmt(ca.r + cb.r + 0.25)}`);
+        }
+      }
       let need = 0.85;
-      if (a.collide > 0 && b.collide > 0) need = Math.max(need, a.collide + b.collide + 0.25);
       if (a.kind === 'npc' || b.kind === 'npc') need = Math.max(need, 1.6);
-      else if (a.collide >= 1.5 || b.collide >= 1.5) need = Math.max(need, 2.5);
-      else if (a.collide >= 0.6 || b.collide >= 0.6) need = Math.max(need, 2.0);
+      else if (ra >= 1.5 || rb >= 1.5) need = Math.max(need, 2.5);
+      else if (ra >= 0.6 || rb >= 0.6) need = Math.max(need, 2.0);
       if (dist < need - 1e-6) v.push(`${a.word}(${fmt(a.x)},${fmt(a.z)}) ↔ ${b.word}(${fmt(b.x)},${fmt(b.z)}) d=${fmt(dist)} < ${fmt(need)}`);
     }
   }
@@ -135,7 +145,7 @@ metrics.push(['室外面积', Math.round(Math.PI * WORLD_RADIUS * WORLD_RADIUS),
 }
 // O4 可达性
 {
-  const colliders = outdoor.filter((d) => d.collide > 0).map((d) => ({ x: d.x, z: d.z, r: d.collide }));
+  const colliders = outdoor.flatMap((d) => itemCols(d));
   const nav = new NavGrid(WORLD_RADIUS, colliders, 1.0);
   const reach = buildReach(nav, 0, 8.6);
   const inPond = (x, z) => ((x + 15) / 7.4) ** 2 + ((z - 4.6) / 5.3) ** 2 < 1;
@@ -143,7 +153,7 @@ metrics.push(['室外面积', Math.round(Math.PI * WORLD_RADIUS * WORLD_RADIUS),
   const badItems = [];
   for (const d of outdoor) {
     if (d.word === 'water' || inPond(d.x, d.z)) continue;
-    const need = d.collide > 0 ? d.collide + 1.4 : 2.6;
+    const need = effR(d) > 0 ? effR(d) + 1.4 : 2.6;
     if (!reach.reachableNear(d.x, d.z, need)) badItems.push(`${d.word}(${fmt(d.x)},${fmt(d.z)})`);
   }
   add('室外', 'O4 所有场地与物品可达', badZone.length === 0 && badItems.length === 0,
@@ -151,14 +161,14 @@ metrics.push(['室外面积', Math.round(Math.PI * WORLD_RADIUS * WORLD_RADIUS),
 }
 // O5 主路不被碰撞物挡住（警告）
 {
-  const colliders = outdoor.filter((d) => d.collide > 0 && d.word !== 'water');
+  const colliders = outdoor.filter((d) => d.word !== 'water').flatMap((d) => itemCols(d).map((c) => ({ ...c, word: d.word })));
   const warn = [];
   for (const [x1, z1, x2, z2, w = 2.0] of PATHS) {
     const dx = x2 - x1, dz = z2 - z1, len = Math.hypot(dx, dz);
     for (const c of colliders) {
       const t = Math.max(0, Math.min(1, ((c.x - x1) * dx + (c.z - z1) * dz) / (len * len)));
       const d = Math.hypot(c.x - (x1 + dx * t), c.z - (z1 + dz * t));
-      if (d < w / 2 + 0.1 && c.collide > 0.4) warn.push(`${c.word}(${fmt(c.x)},${fmt(c.z)}) 距路 ${fmt(d)}m`);
+      if (d < w / 2 + 0.1 && c.r > 0.4) warn.push(`${c.word}(${fmt(c.x)},${fmt(c.z)}) 距路 ${fmt(d)}m`);
     }
   }
   add('室外', 'O5 主路中心线无大件阻挡（警告）', warn.length === 0, warn.length ? warn.slice(0, 12).join('; ') : '通过');
@@ -168,7 +178,7 @@ metrics.push(['室外面积', Math.round(Math.PI * WORLD_RADIUS * WORLD_RADIUS),
   const house = outdoor.find((d) => d.word === 'house');
   const dx = Math.sin(house.ry), dz = Math.cos(house.ry);
   const doorX = house.x + dx * 2.0, doorZ = house.z + dz * 2.0;
-  const colliders = outdoor.filter((d) => d.collide > 0).map((d) => ({ x: d.x, z: d.z, r: d.collide }));
+  const colliders = outdoor.flatMap((d) => itemCols(d));
   const nav = new NavGrid(WORLD_RADIUS, colliders, 1.0);
   const reach = buildReach(nav, 0, 8.6);
   const ok = !!reach.reachableNear(doorX, doorZ, 2.8);
@@ -184,17 +194,18 @@ const wallRects = walls.map(([x1, z1, x2, z2]) => ({
   minZ: Math.min(z1, z2) - thick / 2, maxZ: Math.max(z1, z2) + thick / 2,
 }));
 const homeItems = HOME.items;
-const homeColliders = homeItems.filter((d) => d.collide > 0).map((d) => ({ x: d.x, z: d.z, r: d.collide }));
+const homeCols = homeItems.flatMap((d) => itemCols(d)); // 全部碰撞圆（含多圆）
+const homeColliderItems = homeItems.filter((d) => effR(d) > 0); // 落地碰撞家具件数
 const homeWords = new Set(homeItems.map((d) => d.word));
 const b = HOME.bounds;
 const homeArea = (b.maxX - b.minX) * (b.maxZ - b.minZ);
 const roomArea = (r) => (r.maxX - r.minX) * (r.maxZ - r.minZ);
 metrics.push(['室内尺寸', `${fmt(b.maxX - b.minX)}×${fmt(b.maxZ - b.minZ)}`, `面积 ${fmt(homeArea)} ㎡`]);
 metrics.push(['室内房间数', rooms.length, rooms.map((r) => r.name).join(' / ')]);
-metrics.push(['室内物品数', homeItems.length, `落地碰撞 ${homeColliders.length} 件`]);
+metrics.push(['室内物品数', homeItems.length, `落地碰撞 ${homeColliderItems.length} 件（${homeCols.length} 个碰撞圆）`]);
 metrics.push(['室内单词', homeWords.size, '']);
 metrics.push(['室内物品密度', fmt(homeItems.length / homeArea), `件/㎡（上限 0.58）`]);
-metrics.push(['室内碰撞件密度', fmt(homeColliders.length / homeArea), `件/㎡（上限 0.24）`]);
+metrics.push(['室内碰撞件密度', fmt(homeColliderItems.length / homeArea), `件/㎡（上限 0.24）`]);
 
 // I1 房间铺满且不重叠
 {
@@ -228,12 +239,12 @@ metrics.push(['室内碰撞件密度', fmt(homeColliders.length / homeArea), `�
 }
 // I3 寻路连通：房间中心 / 门洞 / 每件物品附近可达
 {
-  const nav = new NavGrid(b, homeColliders, 0.25, { walls: wallRects, inflate: 0.42 });
+  const nav = new NavGrid(b, homeCols, 0.25, { walls: wallRects, inflate: 0.42 });
   const reach = buildReach(nav, HOME.spawn.x, HOME.spawn.z);
   const badRoom = rooms.filter((r) => !reach.reachableNear((r.minX + r.maxX) / 2, (r.minZ + r.maxZ) / 2, 1.6));
   const badItem = [];
   for (const d of homeItems) {
-    const need = d.collide > 0 ? d.collide + 1.4 : (d.y > 0 ? 3.0 : 2.6);
+    const need = effR(d) > 0 ? effR(d) + 1.4 : (d.y > 0 ? 3.0 : 2.6);
     if (!reach.reachableNear(d.x, d.z, need)) badItem.push(`${d.word}(${fmt(d.x)},${fmt(d.z)})`);
   }
   add('室内', 'I3 所有房间与物品可达', badRoom.length === 0 && badItem.length === 0,
@@ -265,7 +276,7 @@ metrics.push(['室内碰撞件密度', fmt(homeColliders.length / homeArea), `�
     if (dens > 0.9) bad.push(`${r.name} ${n}件/${fmt(roomArea(r))}㎡ = ${fmt(dens)}`);
   }
   const total = homeItems.length / homeArea;
-  const cd = homeColliders.length / homeArea;
+  const cd = homeColliderItems.length / homeArea;
   if (total > 0.58) bad.push(`整屋密度 ${fmt(total)} > 0.58`);
   if (cd > 0.24) bad.push(`碰撞件密度 ${fmt(cd)} > 0.24`);
   add('室内', 'I5 密度上限', bad.length === 0, bad.length ? bad.join('; ') : `整屋 ${fmt(total)} 件/㎡，碰撞件 ${fmt(cd)} 件/㎡`);
@@ -281,7 +292,7 @@ metrics.push(['室内碰撞件密度', fmt(homeColliders.length / homeArea), `�
     for (let x = r.minX + inset; x + need <= r.maxX - inset + 1e-6 && !found; x += 0.2) {
       for (let z = r.minZ + inset; z + need <= r.maxZ - inset + 1e-6 && !found; z += 0.2) {
         let ok = true;
-        for (const c of homeColliders) {
+        for (const c of homeCols) {
           const nx = Math.max(x, Math.min(c.x, x + need));
           const nz = Math.max(z, Math.min(c.z, z + need));
           if (Math.hypot(c.x - nx, c.z - nz) < c.r + 0.1) { ok = false; break; }
@@ -360,6 +371,16 @@ metrics.push(['室内新词（相对室外）', [...homeWords].filter((w) => !ou
   const dup = [];
   for (const d of [...ITEMS, ...INTERIOR_ITEMS]) { if (ids.has(d.id)) dup.push(d.id); ids.add(d.id); }
   add('数据', 'D4 分类合法且物品 id 唯一', badCat.length === 0 && dup.length === 0, badCat.length || dup.length ? `分类:${badCat.slice(0, 8).join(',')} id:${dup.slice(0, 8).join(',')}` : '通过');
+}
+
+// D5 表情符号重复检查（警告：同类近似图标的历史重复保留，新词尽量唯一）
+{
+  const wm = new Map();
+  for (const d of [...ITEMS, ...INTERIOR_ITEMS]) if (!wm.has(d.word)) wm.set(d.word, d);
+  const byEmoji = new Map();
+  for (const [w, d] of wm) { if (!byEmoji.has(d.emoji)) byEmoji.set(d.emoji, []); byEmoji.get(d.emoji).push(w); }
+  const dup = [...byEmoji.entries()].filter(([, a]) => a.length > 1);
+  add('数据', 'D5 单词表情符号重复检查（警告）', dup.length === 0, dup.length ? `${dup.length} 组：` + dup.map(([e, a]) => `${e} ${a.join('/')}`).join('；') : '通过');
 }
 
 // ============================================================ 输出

@@ -6,5 +6,6 @@ import { PHONETICS } from '../src/phonetics.js';
 import { OUTDOOR_ZONES } from '../src/zones.js';
 import { WORLD_RADIUS, PATHS } from '../src/world.js';
 import { NavGrid } from '../src/nav.js';
+import { itemColliders } from '../src/core.js';
 
-export { ITEMS, DIALOGUES, CATEGORIES, INTERIORS, INTERIOR_ITEMS, QUIZZES, PHONETICS, OUTDOOR_ZONES, WORLD_RADIUS, PATHS, NavGrid };
+export { ITEMS, DIALOGUES, CATEGORIES, INTERIORS, INTERIOR_ITEMS, QUIZZES, PHONETICS, OUTDOOR_ZONES, WORLD_RADIUS, PATHS, NavGrid, itemColliders };

@@ -96,7 +96,7 @@ const md = `# 地图扩展说明（v2：室外 5 个新场地 + 室内 11 个房
 | 室内单词 | 72（56 个室内独有） | **${homeWords}** | +${homeWords - 72} |
 | 全站单词 | 180 | **${allWords}** | +${allWords - 180}（室外 49 + 人物 4 + 室内 79） |
 | 离线音频 | 726 条 / 约 8.9 MB | **${Object.keys(manifest.words).length * 3 + Object.values(manifest.dialogues).reduce((n, a) => n + a.length, 0) + Object.keys(manifest.quiz).length * 5 + 26} 条 / 约 14.05 MB** | +428 条 |
-| SW 首访预缓存 | 735 项 | **${preN} 项**（核心 + 室外音频；室内 ${lazyN} 条按需/空闲补齐） | 首访体积不增加 |
+| SW 首访预缓存 | 735 项 | **${preN} 项**（核心 + 室外音频；室内 ${lazyN} 条首次进屋时按需/后台补齐） | 未进屋不下载室内音频 |
 
 ## 二、室外扩展（半径 42.5 → 54 m）
 
@@ -135,7 +135,7 @@ ${wordTable}
 
 - 新增音频 428 条：单词 132×3（慢速 / 正常语速 / Find the…）+ 新人物对话 12 条 + 新问答 4 组×5 条 = 428 条；总音频 ${Object.keys(manifest.words).length * 3 + Object.values(manifest.dialogues).reduce((n, a) => n + a.length, 0) + Object.keys(manifest.quiz).length * 5 + 26} 条、约 14.05 MB。
 - \`assets/audio/manifest.json\` 增加 \`indoorWords\`（135 个室内独有词）。\`build.mjs\` 生成 \`sw.js\` 时把音频分为 \`PRECACHE\`（核心 ${preN - 749} 项 + 室外音频 749 条 = ${preN} 项，首访安装）与 \`LAZY\`（室内 135 词×3 = ${lazyN} 条）。
-- 室内音频：首次请求时缓存优先、未命中走网络并写入缓存；进入室内时页面向 SW 发 \`WARM_INDOOR\` 立即后台补齐；首访 6 秒后 SW 也会空闲慢慢补齐。离线且未缓存时仍走“内置音频包 → 原生 TTS → Web Speech”三级回退。
+- 室内音频：首次请求时缓存优先、未命中走网络并写入缓存；**只在页面进入室内时**向 SW 发 \`WARM_INDOOR\` 后台补齐（首访未进屋不下载室内音频，首访体积保持约 9.5MB）。离线且未缓存时仍走“内置音频包 → 原生 TTS → Web Speech”三级回退。
 - 打包脚本 \`tools/pack.py\` 同时打包 \`PRECACHE\` 与 \`LAZY\`（共 1166 个文件、1154 条音频、9.22 MB），直接上传 zip 也能离线播放室内音频。
 
 ## 七、验证与截图

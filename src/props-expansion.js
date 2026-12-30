@@ -121,7 +121,7 @@ export function makeCrown() {
   }
   // 展示台
   part(g, 'cyl', 0xfff1f6, [0, 0.08, 0], { s: [0.78, 0.16, 0.78] });
-  g.position.y = 0.36;
+  g.position.y = 0.11;
   const wrap = group('crownWrap');
   wrap.add(g);
   part(wrap, 'cyl', 0xe6dccf, [0, 0.12, 0], { s: [0.92, 0.24, 0.92] });

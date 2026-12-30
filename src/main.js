@@ -14,6 +14,7 @@ import { NavGrid } from './nav.js';
 import { Minimap } from './minimap.js';
 import { Review } from './review.js';
 import { QUIZZES } from './quizzes.js';
+import { OUTDOOR_ZONES } from './zones.js';
 import { clamp, damp, makeRng } from './core.js';
 
 const SPAWN = { x: 0, z: 8.6 };
@@ -258,6 +259,25 @@ function buildReportData() {
 }
 
 // ------------------------------------------------------------ 多场景：室内外切换 / 传送门 / 相机参数
+/** 物品所属场地/房间名（用于任务条提示“去 XX 找一找”） */
+function zoneNameOf(item) {
+  if (!item || !world) return '';
+  const x = item.baseX, z = item.baseZ;
+  if (world.kind === 'interior') {
+    const r = ((world.layout && world.layout.rooms) || []).find((rm) => x >= rm.minX && x <= rm.maxX && z >= rm.minZ && z <= rm.maxZ);
+    return r ? r.name : '';
+  }
+  let best = null;
+  let bd = Infinity;
+  for (const zn of OUTDOOR_ZONES) {
+    const d = zn.r
+      ? Math.max(0, Math.hypot(x - zn.x, z - zn.z) - zn.r)
+      : Math.max(0, Math.hypot((x - zn.x) / zn.rx, (z - zn.z) / zn.rz) - 1) * Math.min(zn.rx, zn.rz);
+    if (d < bd) { bd = d; best = zn; }
+  }
+  return best && bd <= 2.5 ? best.name : '';
+}
+
 /** 计算物品的拾取数据（中心、半径、命中球、顶部高度）与相机遮挡物 */
 function prepareWorldItems(w) {
   const box = new THREE.Box3();
@@ -272,7 +292,7 @@ function prepareWorldItems(w) {
     it.topY = box.max.y;
     // 解析拾取用的命中球：小物品给一个下限半径，大物品限制上限避免遮挡邻近物品
     it.hitCenter = it.center.clone();
-    it.hitRadius = clamp(it.radius * 0.82, 0.62, 2.2);
+    it.hitRadius = it.data.pickRadius || clamp(it.radius * 0.82, 0.62, 2.2);
   }
   const interior = w.kind === 'interior';
   // 相机避障用的遮挡物：室外是树冠/房屋，室内是衣柜/冰箱等高家具
@@ -384,7 +404,7 @@ function resetToTownWorld() {
   const t = townWorld;
   if (!t) return;
   world = t;
-  nav = t.nav;
+  nav = t.nav || nav;
   camBlockers = t.blockers;
   sceneId = 'town';
   outdoorSnapshot = null;
@@ -475,7 +495,7 @@ function switchScene(portal) {
   setTimeout(() => {
     // 切换世界引用
     world = target;
-    nav = target.nav;
+    nav = target.nav || nav;
     camBlockers = target.blockers;
     sceneId = target.id;
     if (minimap) minimap.setWorld(target);
@@ -596,6 +616,7 @@ function init() {
   world.portals = buildTownPortals(world);
   townWorld = world;
   nav = new NavGrid(world.bounds, world.colliders, 1.0);
+  world.nav = nav; // 关键：场景切换/回室外时 nav = target.nav 需要室外世界也带 nav（否则出门后点地寻路失效）
   avatar = new Avatar(scene);
   avatar.setConfig(avatarCfg);
   avatar.setPosition(SPAWN.x, SPAWN.z);
@@ -646,6 +667,7 @@ function init() {
     toast: (t, ms) => ui.toast(t, ms),
     computePointer,
     pointerSafe,
+    zoneName: (item) => zoneNameOf(item),
     addLearned(word, item) {
       if (!learned.has(word)) {
         learned.add(word);
@@ -1377,14 +1399,18 @@ function findOwner(obj) {
 }
 
 /** 命中球拾取：把物品的命中球投影到屏幕，点击点落在球内时取"最接近球心"的物品（对小花、食物等小物品更友好） */
-function findHitBySpheres(cx, cy) {
+function findHitBySpheres(cx, cy, opts = {}) {
   const w = window.innerWidth;
   const h = window.innerHeight;
   const focal = h / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2));
   let best = null;
   let bestScore = Infinity;
+  let bestDist = Infinity;
   for (const it of world.items) {
     if (it.data.word === 'water' || !it.holder.visible) continue;
+    // 区域型目标（如沙滩）单独一轮：只有没点中任何具体物品时才生效，避免抢走贝壳等小物品的点击
+    const isArea = !!it.data.pickRadius;
+    if (opts.onlyArea ? !isArea : isArea) continue;
     const c = it.hitCenter || it.center;
     if (!c) continue;
     tmpV.copy(c).project(camera);
@@ -1397,8 +1423,11 @@ function findHitBySpheres(cx, cy) {
     const d = Math.hypot(sx - cx, sy - cy);
     if (d > rpx) continue;
     const score = d / rpx; // 0 表示正对球心
-    if (score < bestScore) {
+    // 球心投影几乎重合时（贴墙叠放的窗帘/窗户、浴帘/淋浴等），优先更靠近相机的物品
+    const closerTie = Math.abs(score - bestScore) <= 0.12 && distCam < bestDist - 0.25;
+    if (score < bestScore - 0.12 || closerTie || (score < bestScore && bestScore - score > 0.12)) {
       bestScore = score;
+      bestDist = distCam;
       best = it;
     }
   }
@@ -1426,7 +1455,7 @@ function findNearestOnScreen(cx, cy) {
   let best = null;
   let bestScore = Infinity;
   for (const it of world.items) {
-    if (it.data.word === 'water' || !it.holder.visible) continue;
+    if (it.data.word === 'water' || it.data.pickRadius || !it.holder.visible) continue;
     const c = it.center;
     // 只考虑相机前方的物体
     tmpV.copy(c).project(camera);
@@ -1435,7 +1464,7 @@ function findNearestOnScreen(cx, cy) {
     const sy = (-tmpV.y * 0.5 + 0.5) * h;
     const distCam = camera.position.distanceTo(c);
     if (distCam > 34) continue;
-    const rpx = clamp((it.radius / distCam) * focal, 26, 58);
+    const rpx = Math.max(clamp((it.radius / distCam) * focal, 26, 58), it.data.hitR || 0);
     // 点击点到物品中心的像素距离
     const d = Math.hypot(sx - cx, sy - cy);
     // 用"超出半径"的量评分，越小越优先
@@ -1452,19 +1481,6 @@ function handleTap(cx, cy, ts) {
   // 场景切换过程中、复习答题中：忽略场景点击（避免误读词、误走路或打断复习语音）
   if (transitioning) return;
   if (review && review.active) return;
-  // 靠近门时点到门附近（屏幕 85px 内）→ 进屋 / 出门
-  if (activePortal) {
-    const p = activePortal;
-    tmpV.set(p.x, 1.2, p.z).project(camera);
-    if (tmpV.z < 1 && tmpV.z > -1) {
-      const sx = (tmpV.x * 0.5 + 0.5) * window.innerWidth;
-      const sy = (-tmpV.y * 0.5 + 0.5) * window.innerHeight;
-      if (Math.hypot(sx - cx, sy - cy) < 85) {
-        usePortal();
-        return;
-      }
-    }
-  }
   ndc.set((cx / window.innerWidth) * 2 - 1, -(cy / window.innerHeight) * 2 + 1);
   raycaster.setFromCamera(ndc, camera);
   const hits = raycaster.intersectObjects(world.holderRoot.children, true);
@@ -1480,7 +1496,23 @@ function handleTap(cx, cy, ts) {
     break;
   }
   if (!item) item = findHitBySpheres(cx, cy);
+  // 区域型目标（如沙滩）：只有在没点中任何具体物品时才生效
+  if (!item) item = findHitBySpheres(cx, cy, { onlyArea: true });
   if (!item) item = findNearestOnScreen(cx, cy);
+  // 靠近门时：没点中物品（或室外点中房子）且点在门附近（屏幕 85px 内）→ 进屋 / 出门
+  // 先判物品再判门：避免室内点门垫/门口小物品被传送门抢走（B1）
+  if (activePortal && (!item || (world.kind === 'outdoor' && item.data.word === 'house'))) {
+    const p = activePortal;
+    tmpV.set(p.x, 1.2, p.z).project(camera);
+    if (tmpV.z < 1 && tmpV.z > -1) {
+      const sx = (tmpV.x * 0.5 + 0.5) * window.innerWidth;
+      const sy = (-tmpV.y * 0.5 + 0.5) * window.innerHeight;
+      if (Math.hypot(sx - cx, sy - cy) < 85) {
+        usePortal();
+        return;
+      }
+    }
+  }
   if (item) {
     activateItem(item, ts);
   } else {
@@ -1488,6 +1520,9 @@ function handleTap(cx, cy, ts) {
     const hit = raycaster.ray.intersectPlane(groundPlane, tmpV);
     if (hit) {
       if (world.bounds && typeof world.bounds === 'object') {
+        // 室内：点在墙里/屋外（不属于任何房间）时忽略，避免角色贴墙走到屋外边界（B13）
+        const rooms = (world.layout && world.layout.rooms) || null;
+        if (rooms && !rooms.some((r) => tmpV.x >= r.minX - 0.05 && tmpV.x <= r.maxX + 0.05 && tmpV.z >= r.minZ - 0.05 && tmpV.z <= r.maxZ + 0.05)) return;
         // 室内：目标点夹在房间内
         tmpV.x = clamp(tmpV.x, world.bounds.minX + 0.55, world.bounds.maxX - 0.55);
         tmpV.z = clamp(tmpV.z, world.bounds.minZ + 0.55, world.bounds.maxZ - 0.55);
@@ -2472,6 +2507,7 @@ function boot() {
     get decoMeshes() { return world.decoMeshes; },
     get perf() { return { fps: lastFps, dpr: dprSteps[dprIdx], steps: [...dprSteps] }; },
     computePointer,
+    zoneNameOf,
     enterWorld,
     enterCreator,
     audio,

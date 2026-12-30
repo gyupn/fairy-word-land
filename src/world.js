@@ -1,6 +1,6 @@
 // 构建童话世界：天空、地面、装饰、物品实例化与环境动画
 import * as THREE from 'three';
-import { TAU, makeRng, geo, mat, part, group, addBlobShadow, addChatBubble, mergeStatic } from './core.js';
+import { TAU, makeRng, geo, mat, part, group, getShadowTexture, addChatBubble, mergeStatic, itemColliders } from './core.js';
 import { ITEMS, makePicnicBlanket } from './layout.js';
 import {
   makeTree, makeTreeLow, makeCloud, makeSun, makeRainbow, makeHills, makePlane, makeGrassTuft, makeBush, makeRock,
@@ -348,6 +348,7 @@ export function buildWorld(scene) {
   scene.add(blanket);
 
   // ---------------------------------------------------------- 物品实例化
+  const shadowList = [];
   for (const data of ITEMS) {
     const holder = group(`item_${data.id}`);
     let obj;
@@ -385,13 +386,35 @@ export function buildWorld(scene) {
       item.bubbleY = b.position.y;
     }
     if (data.shadow > 0) {
-      addBlobShadow(holder, data.shadow / data.scale, 0.035 / data.scale, 0.5);
+      item.shadowIdx = shadowList.length;
+      item.shadowR = data.shadow;
+      shadowList.push({ x: data.x, y: data.y + 0.035, z: data.z, r: data.shadow });
     }
-    if (data.collide > 0) {
-      colliders.push({ x: data.x, z: data.z, r: data.collide });
-    }
+    for (const c of itemColliders(data)) colliders.push(c);
   }
   scene.add(holderRoot);
+
+  // 全部物品/人物的地面柔影合并为一个 InstancedMesh（1 次 draw call；小物品被距离剔除时同步把阴影缩为 0）
+  const shadowInst = new THREE.InstancedMesh(
+    geo('disc'),
+    new THREE.MeshBasicMaterial({ map: getShadowTexture(), transparent: true, opacity: 0.55, depthWrite: false, color: 0x1e321e }),
+    Math.max(1, shadowList.length)
+  );
+  shadowInst.count = shadowList.length;
+  shadowInst.renderOrder = 1;
+  shadowInst.frustumCulled = false;
+  const shadowDummy = new THREE.Object3D();
+  const setShadow = (idx, r) => {
+    const s = shadowList[idx];
+    shadowDummy.position.set(s.x, s.y, s.z);
+    shadowDummy.rotation.set(-Math.PI / 2, 0, 0);
+    shadowDummy.scale.setScalar(r);
+    shadowDummy.updateMatrix();
+    shadowInst.setMatrixAt(idx, shadowDummy.matrix);
+  };
+  shadowList.forEach((s, i) => setShadow(i, s.r));
+  shadowInst.instanceMatrix.needsUpdate = true;
+  scene.add(shadowInst);
 
   // ---------------------------------------------------------- 装饰：草簇、小花、石头、灌木
   // 按"内圈 4 块 + 中圈 8 扇区 + 外圈 8 扇区"分块合并：既减少 draw call，又让视锥剔除真正生效
@@ -514,14 +537,29 @@ export function buildWorld(scene) {
   const culling = { x: 0, z: 0, keep: new Set() };
   let cullAcc = 1;
   const runCulling = () => {
+    let shadowDirty = false;
     for (const it of items) {
-      if (it.data.kind === 'npc') { it.holder.visible = true; continue; }
-      const small = it.radius <= 1.05 && (it.data.shadow || 0) <= 0.8;
-      if (!small) { it.holder.visible = true; continue; }
-      if (culling.keep.has(it)) { it.holder.visible = true; continue; }
-      const d = Math.hypot(it.baseX - culling.x, it.baseZ - culling.z);
-      it.holder.visible = d <= 34;
+      let vis = true;
+      if (it.data.kind === 'npc') {
+        // 远处人物头顶“可聊天”气泡隐藏，减少 Sprite draw call（人物本体仍保持可见）
+        const d = Math.hypot(it.baseX - culling.x, it.baseZ - culling.z);
+        if (it.bubble) it.bubble.visible = d <= 26;
+      } else {
+        const small = it.radius <= 1.05 && (it.data.shadow || 0) <= 0.8;
+        if (small && !culling.keep.has(it)) {
+          const d = Math.hypot(it.baseX - culling.x, it.baseZ - culling.z);
+          vis = d <= 34;
+        }
+      }
+      if (it.holder.visible !== vis) {
+        it.holder.visible = vis;
+        if (it.shadowIdx !== undefined) {
+          setShadow(it.shadowIdx, vis ? it.shadowR : 0);
+          shadowDirty = true;
+        }
+      }
     }
+    if (shadowDirty) shadowInst.instanceMatrix.needsUpdate = true;
   };
 
   // ---------------------------------------------------------- 每帧更新

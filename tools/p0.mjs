@@ -406,10 +406,16 @@ for (let i = 0; i < 90; i++) {
     for (const k of keys) { const c = await caches.open(k); total += (await c.keys()).length; }
     return { keys, total };
   });
-  if (cacheInfo.total >= 560) break;
+  if (cacheInfo.total >= 700) break;
   await wait(700);
 }
-check('Service Worker 预缓存全部资源与音频', cacheInfo.keys.some((k) => k.startsWith('fwl-')) && cacheInfo.total >= 560, JSON.stringify(cacheInfo));
+const firstVisitCache = await page.evaluate(async () => {
+  const keys = await caches.keys();
+  const c = await caches.open(keys[0]);
+  const urls = (await c.keys()).map((r) => r.url);
+  return { total: urls.length, hasOven: urls.some((u) => u.includes('words/oven.mp3')), hasDress: urls.some((u) => u.includes('words/dress.mp3')), hasApple: urls.some((u) => u.includes('words/apple.mp3')) };
+});
+check('Service Worker 首访预缓存核心与室外音频（758 项；未进屋不下载室内音频）', cacheInfo.keys.some((k) => k.startsWith('fwl-')) && firstVisitCache.total >= 700 && firstVisitCache.total <= 800 && firstVisitCache.hasApple && !firstVisitCache.hasOven && !firstVisitCache.hasDress, JSON.stringify({ ...cacheInfo, ...firstVisitCache }));
 await shot('69-p0-pwa-installed');
 
 // 断网后重新加载并进入世界

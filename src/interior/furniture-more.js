@@ -35,16 +35,17 @@ export function makeStool() {
 
 export function makeCurtain() {
   const g = group('curtain');
-  part(g, 'cyl', 0xc98f5a, [0, 0.86, 0], { s: [0.03, 1.9, 0.03], r: [0, 0, Math.PI / 2] });
-  for (const x of [-0.94, 0.94]) part(g, 'sphere', 0xffd166, [x, 0.86, 0], { s: 0.06 });
+  // 向两侧拉开的窗帘：中间露出窗户，方便分别点读“窗帘 / 窗户”（B2）
+  part(g, 'cyl', 0xc98f5a, [0, 0.86, 0], { s: [0.03, 1.94, 0.03], r: [0, 0, Math.PI / 2] });
+  for (const x of [-0.96, 0.96]) part(g, 'sphere', 0xffd166, [x, 0.86, 0], { s: 0.06 });
   for (const sx of [-1, 1]) {
-    const cx = sx * 0.62;
-    for (let i = 0; i < 4; i++) {
-      part(g, 'box', i % 2 ? 0xffb3d1 : 0xffd9e6, [cx + (i - 1.5) * 0.16, -0.02 + (i % 2) * 0.04, 0.02], { s: [0.17, 1.62, 0.05] });
+    // 每侧 3 幅布帘，覆盖 |x| 0.40 ~ 0.96，中间留出 0.8m 窗口
+    for (let i = 0; i < 3; i++) {
+      part(g, 'box', i % 2 ? 0xffb3d1 : 0xffd9e6, [sx * (0.5 + i * 0.19), -0.02 + (i % 2) * 0.03, 0.02], { s: [0.2, 1.64, 0.05] });
     }
-    part(g, 'box', 0xff8fb5, [cx, 0.62, 0.03], { s: [0.68, 0.12, 0.07] });
+    part(g, 'box', 0xff8fb5, [sx * 0.66, 0.1, 0.04], { s: [0.5, 0.1, 0.07] });
   }
-  part(g, 'box', 0xfff1f6, [0, 0.84, 0.04], { s: [1.86, 0.1, 0.04] });
+  part(g, 'box', 0xfff1f6, [0, 0.84, 0.04], { s: [1.9, 0.09, 0.04] });
   return g;
 }
 

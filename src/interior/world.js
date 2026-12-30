@@ -1,6 +1,6 @@
 // 室内世界构建：独立 THREE.Scene（地板/墙体/门窗/灯光/家具实例化/寻路网格/传送门标记）
 import * as THREE from 'three';
-import { group, part, mat, mergeStatic, addBlobShadow, geo, TAU } from '../core.js';
+import { group, part, mat, mergeStatic, getShadowTexture, geo, TAU, itemColliders } from '../core.js';
 import { NavGrid } from '../nav.js';
 
 const EMOJI_FONT = '"Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", "Segoe UI Symbol", sans-serif';
@@ -108,18 +108,13 @@ export function buildInteriorWorld(layout) {
   for (const dd of layout.doors || [{ x: d.x, z: d.z, w: d.w, dir: 'h', exterior: true }]) {
     frame(dd.x, dd.z, dd.dir !== 'v', dd.w, dd.exterior ? 2.1 : 2.05);
   }
-  // 入户门扇（打开后贴在门洞左侧的墙上，不挡路）
-  const leafX = d.x - d.w / 2 - 0.43;
-  const leafZ = d.z - 0.14;
-  part(wallRoot, 'box', 0xd9a56b, [leafX, 1.02, leafZ], { s: [0.74, 2.04, 0.07] });
-  part(wallRoot, 'box', 0xc98f5a, [leafX, 1.55, leafZ - 0.05], { s: [0.56, 0.56, 0.04] });
-  part(wallRoot, 'box', 0xc98f5a, [leafX, 0.68, leafZ - 0.05], { s: [0.56, 0.6, 0.04] });
-  part(wallRoot, 'sphere', 0xffd166, [leafX + 0.26, 1.02, leafZ - 0.06], { s: 0.055 });
+  // 入户门扇由布局里的 door 物品承担（贴在门洞左侧墙面，可点读“door”），这里不再重复绘制
   mergeStatic(wallRoot);
   scene.add(wallRoot);
 
   // ---------------------------------------------------------- 物品实例化
   const holderRoot = group('items');
+  const shadowList = [];
   for (const data of layout.items) {
     const holder = group(`item_${data.id}`);
     const obj = data.make();
@@ -142,10 +137,31 @@ export function buildInteriorWorld(layout) {
     holder.userData.item = item;
     obj.traverse((o) => { o.userData.owner = item; });
     items.push(item);
-    if (data.shadow > 0) addBlobShadow(holder, data.shadow / data.scale, 0.035 / data.scale, 0.5);
-    if (data.collide > 0) colliders.push({ x: data.x, z: data.z, r: data.collide });
+    if (data.shadow > 0) shadowList.push({ x: data.x, y: data.y + 0.035, z: data.z, r: data.shadow });
+    for (const c of itemColliders(data)) colliders.push(c);
   }
   scene.add(holderRoot);
+
+  // 室内所有家具柔影合并为一个 InstancedMesh（1 次 draw call）
+  if (shadowList.length) {
+    const shadowInst = new THREE.InstancedMesh(
+      geo('disc'),
+      new THREE.MeshBasicMaterial({ map: getShadowTexture(), transparent: true, opacity: 0.55, depthWrite: false, color: 0x1e321e }),
+      shadowList.length
+    );
+    const dummy = new THREE.Object3D();
+    shadowList.forEach((s, i) => {
+      dummy.position.set(s.x, s.y, s.z);
+      dummy.rotation.set(-Math.PI / 2, 0, 0);
+      dummy.scale.setScalar(s.r);
+      dummy.updateMatrix();
+      shadowInst.setMatrixAt(i, dummy.matrix);
+    });
+    shadowInst.instanceMatrix.needsUpdate = true;
+    shadowInst.renderOrder = 1;
+    shadowInst.frustumCulled = false;
+    scene.add(shadowInst);
+  }
 
   // ---------------------------------------------------------- 入户门传送门标记（地面光圈 + 🚪 精灵）
   const portal = { id: 'home_exit', scene: 'town', word: 'home_exit', x: d.x, z: d.z - 0.35, radius: 1.0, prompt: '出门', icon: '🚪' };
