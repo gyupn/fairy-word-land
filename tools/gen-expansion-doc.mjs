@@ -136,13 +136,13 @@ ${wordTable}
 - 新增音频 428 条：单词 132×3（慢速 / 正常语速 / Find the…）+ 新人物对话 12 条 + 新问答 4 组×5 条 = 428 条；总音频 ${Object.keys(manifest.words).length * 3 + Object.values(manifest.dialogues).reduce((n, a) => n + a.length, 0) + Object.keys(manifest.quiz).length * 5 + 26} 条、约 14.05 MB。
 - \`assets/audio/manifest.json\` 增加 \`indoorWords\`（135 个室内独有词）。\`build.mjs\` 生成 \`sw.js\` 时把音频分为 \`PRECACHE\`（核心 ${preN - 749} 项 + 室外音频 749 条 = ${preN} 项，首访安装）与 \`LAZY\`（室内 135 词×3 = ${lazyN} 条）。
 - 室内音频：首次请求时缓存优先、未命中走网络并写入缓存；**只在页面进入室内时**向 SW 发 \`WARM_INDOOR\` 后台补齐（首访未进屋不下载室内音频，首访体积保持约 9.5MB）。离线且未缓存时仍走“内置音频包 → 原生 TTS → Web Speech”三级回退。
-- 打包脚本 \`tools/pack.py\` 同时打包 \`PRECACHE\` 与 \`LAZY\`（共 1169 个文件、1154 条音频、11.82 MB），直接上传 zip 也能离线播放室内音频。
+- 打包脚本 \`tools/pack.py\` 同时打包 \`PRECACHE\` 与 \`LAZY\`（共 1169 个文件、1154 条音频、约 11.8 MB），直接上传 zip 也能离线播放室内音频。
 
 ## 七、验证与截图
 
 - 布局审计：\`node tools/audit-layout.mjs\` —— 16/16 通过（详见 \`docs/audit-layout-report.md\`）。
 - 新增测试：\`node tools/p5.mjs\` —— 29/29 通过（规模/5 新场地可达/新词音频/新人物对话/新场地与 11 房间点读/小地图/任务出题/进出屋/SW 分桶）。
-- 回归测试：interact 38/38、p0 20/20、p1 29/29、p2 30/30、p3 14/14、p4 17/17、update 7/7、verify-zip OK。
+- 回归测试：interact 38/38、p0 20/20、p1 29/29、p2 30/30、p3 14/14、p4 17/17、p5 39/39、p6 20/20、update 7/7、verify-zip OK（1169 文件 / 约 11.8 MB）。
 - 截图：\`docs/images/exp-castle.png\`、\`exp-orchard.png\`、\`exp-zoo.png\`、\`exp-beach.png\`、\`exp-toys.png\`、\`exp-minimap-overview.png\`、\`exp-home-overview.png\`、\`exp-home-north.png\`、\`exp-home-living.png\`、\`exp-home-south.png\`、\`exp-home-east.png\`。
 `;
 fs.writeFileSync(path.join(ROOT, 'docs', 'EXPANSION.md'), md);

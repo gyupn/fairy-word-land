@@ -10,3 +10,6 @@ output/
 
 # 自动化截图（体积较大，按需本地生成）
 tools/shots/
+
+# WorkBuddy 设计 / 预览文件（非项目源码）
+*.miora

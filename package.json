@@ -9,11 +9,18 @@
     "serve": "node server.mjs",
     "start": "node build.mjs && node server.mjs",
     "test": "node tools/interact.mjs",
-    "pack": "node build.mjs && python tools/pack.py",
+    "test:p0": "node tools/p0.mjs",
+    "test:p1": "node tools/p1.mjs",
     "test:p2": "node tools/p2.mjs",
-    "test:update": "node tools/update.mjs",
     "test:p3": "node tools/p3.mjs",
-    "test:p4": "node tools/p4.mjs"
+    "test:p4": "node tools/p4.mjs",
+    "test:p5": "node tools/p5.mjs",
+    "test:p6": "node tools/p6.mjs",
+    "test:update": "node tools/update.mjs",
+    "audit": "node tools/audit-layout.mjs",
+    "verify:zip": "node tools/verify-zip.mjs",
+    "gen:share": "node tools/gen-share.mjs",
+    "pack": "node build.mjs && python tools/pack.py"
   },
   "keywords": [
     "kids",
@@ -25,10 +32,10 @@
   "license": "MIT",
   "dependencies": {
     "qrcode-generator": "^2.0.4",
-    "three": "^0.170.0"
+    "three": "^0.188.0"
   },
   "devDependencies": {
-    "esbuild": "^0.24.0",
+    "esbuild": "^0.28.2",
     "playwright-core": "^1.66.1"
   }
 }

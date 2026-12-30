@@ -24,3 +24,6 @@
 
 /assets/icons/*
   Cache-Control: public, max-age=604800
+
+/assets/share/*
+  Cache-Control: public, max-age=86400

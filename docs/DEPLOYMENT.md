@@ -13,11 +13,13 @@
 | 托管平台 | Cloudflare Pages（Direct Upload 直接上传，免费套餐） |
 | Cloudflare 账号 | 1172258014@qq.com（你 Chrome 里已登录的账号，Account ID `7ddd6c41628b5483ceeb55b4323cb83e`） |
 | 项目名 | `fairy-word-land`（Pages 项目，永久域名 `fairy-word-land.pages.dev`） |
-| 部署方式 | 上传 `fairy-word-land-pwa.zip`（4.76 MB，解压后 568 个文件 / 8.08 MB） |
+| 部署方式 | 上传 `fairy-word-land-pwa.zip`（约 11.8 MB，解压后 1169 个文件 / 约 18 MB；当前 v2.1 版本） |
 | 部署时间 | 2026-12-25 14:29（北京时间，控制台显示 06:29:33 UTC） |
-| 缓存版本 | `fwl-a4173e954f`（`sw.js` 自动生成，567 个预缓存资源） |
+| 缓存版本 | `fwl-d4e669405a`（`sw.js` 自动生成，首访预缓存 761 项 + 室内按需 405 条） |
 | 部署后验证 | 首页可打开、进入世界（281 个物品）、音频 200、Service Worker 接管页面、点击发音正常（见第 3 节） |
 | 已清理 | 第一次误走 Workers 流程创建的 `fairy-word-land.workers.dev` 项目已删除（国内网络不可达，保留会混淆） |
+
+注：上表为当前（v2.1）状态；第 1–3 章保留 2026-12-25 首次部署时的原始记录（567 项预缓存、558 条音频等数字为当时快照），后续变更见第 9–11 章（v2 地图扩展）与文末「v2.1 分享与安装引导」。
 
 在线截图（部署后在 Chrome 中实拍）：
 
@@ -27,6 +29,8 @@
 ---
 
 ## 1. 部署前准备：上传包里有什么
+
+> 注：本节为 2026-12-25 首次部署时的上传包快照（567 项预缓存 / 558 条音频）；当前包为 1169 个文件、1154 条音频、约 11.8 MB，见 v2 / v2.1 节。
 
 上传包 `fairy-word-land-pwa.zip` 位于项目根目录，**只包含运行所需文件**，顶层就是站点根目录（没有多余的外层文件夹）：
 
@@ -520,7 +524,7 @@ git push origin main
 
 - 本次为纯前端内容与体验更新，**部署方式不变**（GitHub `main` 推送后 Cloudflare Pages 自动 `npm run build` 并发布，约 15–30 秒；也可 `npm run pack` 生成 zip 后 Direct Upload）。
 - 规模：室外可活动半径 54m、14 个场地、281 件可点击物品 / 24 位人物；室内 19.6×13.2m、11 个房间、150 件物品；全站 312 个单词、1154 条音频（约 14.05MB）。
-- 缓存：首访仍只预缓存核心 + 室外音频（758 项，约 9.5MB）；室内 405 条音频（135 个室内独有词）放在 `sw.js` 的 `LAZY` 列表，首次进屋时按需缓存并由页面发送 `WARM_INDOOR` 后台补齐，未进屋不下载。`tools/pack.py` 已同时打包 `LAZY`，zip 约 9.22MB。
+- 缓存：首访仍只预缓存核心 + 室外音频（758 项，约 9.5MB）；室内 405 条音频（135 个室内独有词）放在 `sw.js` 的 `LAZY` 列表，首次进屋时按需缓存并由页面发送 `WARM_INDOOR` 后台补齐，未进屋不下载。`tools/pack.py` 已同时打包 `LAZY`，zip 约 9.22MB（v2.1 起首访为 761 项、zip 约 11.8MB，见下节）。
 - 验证：`node tools/audit-layout.mjs`（16 项通过 + 1 项历史 emoji 重复警告）、`node tools/p5.mjs`（39 项）、以及 p0–p4 / interact / update 全量回归；详见 `docs/EXPANSION.md`、`docs/audit-layout-report.md`、`docs/REVIEW-FIXES-2026-12-30.md`。
 
 

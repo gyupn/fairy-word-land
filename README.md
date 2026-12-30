@@ -56,7 +56,7 @@
 ### 方式二：本地服务（推荐，手机 / 平板可访问）
 
 ```bash
-npm install        # 首次运行安装依赖（three、esbuild）
+npm install        # 首次运行安装依赖（three、esbuild、qrcode-generator、playwright-core）
 npm start          # 打包 + 启动本地服务器（默认 8080 端口）
 npm run pack       # 打包并生成可直接上传静态托管的上传包 fairy-word-land-pwa.zip
 ```
