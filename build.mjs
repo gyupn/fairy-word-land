@@ -71,7 +71,8 @@ function genSW(version, appName, cssName) {
     'assets/icons/icon-192.png', 'assets/icons/icon-512.png',
     'assets/icons/icon-maskable-512.png', 'assets/icons/apple-touch-icon.png',
   ];
-  const core = ['index.html', `src/${cssName}`, `assets/${appName}`, 'manifest.webmanifest', 'assets/audio/manifest.json', ...icons];
+  const shareImgs = ['assets/share/og-cover.png', 'assets/share/screenshot-home.png', 'assets/share/screenshot-world.png'];
+  const core = ['index.html', `src/${cssName}`, `assets/${appName}`, 'manifest.webmanifest', 'assets/audio/manifest.json', ...icons, ...shareImgs];
   const precache = [...core, ...[...audioFiles].filter((f) => !lazyFiles.has(f))].filter((f) => fs.existsSync(f)).map((f) => './' + f);
   const lazy = [...lazyFiles].filter((f) => fs.existsSync(f)).map((f) => './' + f);
   const tpl = `/* 童话英语乐园 Service Worker（由 build.mjs 自动生成，请勿手动修改） */

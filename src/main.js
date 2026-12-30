@@ -15,6 +15,7 @@ import { Minimap } from './minimap.js';
 import { Review } from './review.js';
 import { QUIZZES } from './quizzes.js';
 import { OUTDOOR_ZONES } from './zones.js';
+import { getShareUrl, detectSharePlatform, buildShareCard, loadShareImage } from './share.js';
 import { clamp, damp, makeRng } from './core.js';
 
 const SPAWN = { x: 0, z: 8.6 };
@@ -995,6 +996,18 @@ const handlers = {
   shareReport() {
     shareReport();
   },
+  openShare() {
+    openShare();
+  },
+  sendShare() {
+    sendShare();
+  },
+  saveShare() {
+    saveShare();
+  },
+  copyShare() {
+    copyShareLink();
+  },
   setLowPower(v) {
     settings.lowPower = !!v;
     persist();
@@ -1140,6 +1153,7 @@ function enterWorld(resetPos) {
   }
   if (!camHintShown && !camHintSeen) ui.showCamHint(6500);
   if (settings.music) audio.startMusic();
+  runLaunchAction();
 }
 
 // ------------------------------------------------------------ 输入与拾取
@@ -1754,6 +1768,129 @@ async function shareReport() {
   }
 }
 
+// ------------------------------------------------------------ 分享给朋友（方案 A：分享卡片 + 二维码 + 安装引导）
+let shareCanvas = null;
+let shareBusy = false;
+
+function canvasToBlob(canvas) {
+  return new Promise((res) => {
+    try { canvas.toBlob((b) => res(b), 'image/png'); } catch (e) { res(null); }
+  });
+}
+
+/** 分享弹窗里的“安装到桌面”提示：按当前环境给出不同引导 */
+function shareInstallHint() {
+  const plat = detectSharePlatform();
+  if (isStandalone()) return { mode: 'done', text: '已经安装到桌面啦，直接分享给朋友吧' };
+  if (plat.wx) return { mode: 'wx', text: '点右上角 ⋯ → 在浏览器打开，再安装到桌面' };
+  if (plat.ios) return { mode: 'ios', text: '点 Safari 底部 分享 按钮 → 添加到主屏幕' };
+  if (installPrompt) return { mode: 'prompt', text: '像 App 一样全屏玩，离线也能用' };
+  return { mode: 'generic', text: '在浏览器菜单里选「安装应用 / 添加到主屏幕」' };
+}
+
+async function openShare() {
+  if (shareBusy) return;
+  shareBusy = true;
+  try {
+    audio.playTap();
+    const url = getShareUrl();
+    const img = await loadShareImage('./assets/share/og-cover.png');
+    const items = (townWorld && townWorld.items) || [];
+    shareCanvas = await buildShareCard({
+      url,
+      image: img,
+      stats: { words: ALL_WORDS.length, items: items.length, npcs: items.filter((i) => i.data.kind === 'npc').length },
+    });
+    ui.openShare(shareCanvas, url, shareInstallHint());
+  } catch (e) {
+    ui.toast('生成分享图片失败，可以直接复制链接分享', 2000);
+  } finally {
+    shareBusy = false;
+  }
+}
+
+async function sendShare() {
+  const url = getShareUrl();
+  const title = '童话英语乐园 · Fairy Word Land';
+  const text = '🌈 3D 互动英语启蒙：点物品说英语、双击人物聊聊天、听音找物复习，手机平板都能玩～';
+  const timeout = () => new Promise((_, rej) => setTimeout(() => rej(Object.assign(new Error('timeout'), { name: 'TimeoutError' })), 2500));
+  // 桌面端：直接复制链接（桌面系统分享面板体验差且不一定可用）
+  if (!detectSharePlatform().mobile) { await copyShareLink(); return; }
+  // 1) 移动端优先分享图片文件
+  try {
+    if (shareCanvas && navigator.canShare) {
+      const blob = await canvasToBlob(shareCanvas);
+      if (blob) {
+        const file = new File([blob], '童话英语乐园.png', { type: 'image/png' });
+        if (navigator.canShare({ files: [file] })) {
+          await Promise.race([navigator.share({ files: [file], title, text }), timeout()]);
+          ui.toast('📤 已分享，谢谢推荐！', 1800);
+          return;
+        }
+      }
+    }
+  } catch (e) {
+    if (e && e.name === 'AbortError') return; // 用户主动取消
+  }
+  // 2) 分享链接
+  try {
+    if (navigator.share) {
+      await Promise.race([navigator.share({ title, text, url }), timeout()]);
+      ui.toast('📤 已分享，谢谢推荐！', 1800);
+      return;
+    }
+  } catch (e) {
+    if (e && e.name === 'AbortError') return;
+  }
+  // 3) 降级：复制链接
+  await copyShareLink();
+}
+
+async function copyShareLink() {
+  const url = getShareUrl();
+  let ok = false;
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(url);
+      ok = true;
+    }
+  } catch (e) { /* ignore */ }
+  if (!ok) {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = url;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      ok = document.execCommand('copy');
+      ta.remove();
+    } catch (e) { ok = false; }
+  }
+  ui.toast(ok ? '🔗 链接已复制，发给朋友吧' : `链接：${url}`, ok ? 1800 : 3200);
+  return ok;
+}
+
+async function saveShare() {
+  if (!shareCanvas) return;
+  const blob = await canvasToBlob(shareCanvas);
+  if (!blob) { ui.toast('生成图片失败', 1600); return; }
+  try {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = '童话英语乐园-分享卡片.png';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    ui.toast('🖼️ 分享图片已保存', 1800);
+  } catch (e) {
+    ui.toast('当前环境无法保存图片', 1600);
+  }
+}
+
 // ------------------------------------------------------------ 跟读录音（纯本地，不上传）
 async function startRecording(kind) {
   // 正在录音 → 再点一次即停止
@@ -1855,7 +1992,7 @@ function stopRecording() {
 
 // ------------------------------------------------------------ 世界更新
 function isSheetOpen() {
-  return !document.getElementById('collection').classList.contains('hidden') || !document.getElementById('settings').classList.contains('hidden');
+  return !document.getElementById('collection').classList.contains('hidden') || !document.getElementById('settings').classList.contains('hidden') || !document.getElementById('shareSheet').classList.contains('hidden');
 }
 
 const ptrV = new THREE.Vector3();
@@ -2291,6 +2428,7 @@ function loop(now) {
 
 // ------------------------------------------------------------ PWA：Service Worker、版本更新与"安装到桌面"提示
 const INSTALL_TIP_KEY = 'fairy-word-land-install-tip';
+const IOS_HINT_KEY = 'fairy-word-land-ios-hint';
 let installPrompt = null;
 // 当前页面版本（由 build.mjs 写入 index.html；开发时可为 dev）
 const APP_VERSION = (document.querySelector('meta[name="app-version"]') || {}).content || 'dev';
@@ -2365,14 +2503,36 @@ function initPWA() {
 
 function maybeShowInstallTip() {
   if (!ui || state !== 'home' || isStandalone()) return;
-  try { if (localStorage.getItem(INSTALL_TIP_KEY) === '1') return; } catch (e) { /* ignore */ }
-  const ua = navigator.userAgent || '';
-  const isIOS = /iphone|ipad|ipod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const plat = detectSharePlatform();
+  if (plat.wx) return; // 微信内由顶部提示条引导“在浏览器打开”
   if (installPrompt) {
+    try { if (localStorage.getItem(INSTALL_TIP_KEY) === '1') return; } catch (e) { /* ignore */ }
     ui.showInstallTip('安装到手机桌面，像 App 一样全屏玩，离线也能用', true);
-  } else if (isIOS) {
-    ui.showInstallTip('点底部「分享」按钮，选「添加到主屏幕」，离线也能玩', false);
+    return;
   }
+  if (plat.ios) {
+    try { if (localStorage.getItem(IOS_HINT_KEY) === '1') return; } catch (e) { /* ignore */ }
+    ui.showIosInstall();
+  }
+}
+
+// ------------------------------------------------------------ PWA 快捷方式（manifest shortcuts: ?action=review / ?action=quest）
+const launchAction = (() => {
+  try { return new URLSearchParams(location.search).get('action') || ''; } catch (e) { return ''; }
+})();
+let launchPending = launchAction === 'review' || launchAction === 'quest' ? launchAction : '';
+function runLaunchAction() {
+  if (!launchPending || state !== 'world') return;
+  const a = launchPending;
+  launchPending = '';
+  setTimeout(() => {
+    if (state !== 'world') return;
+    if (a === 'review') handlers.startReview();
+    else if (a === 'quest') {
+      if (tutorial && tutorial.active) tutorial.skip();
+      if (quest && !quest.active) handlers.toggleQuest();
+    }
+  }, 350);
 }
 
 // ------------------------------------------------------------ 启动
@@ -2403,6 +2563,19 @@ function boot() {
   initPWA();
   setTimeout(() => ui.hideLoading(), 350);
   setTimeout(() => maybeShowInstallTip(), 1400);
+  // 微信内置浏览器：每次会话提示一次“右上角 ⋯ → 在浏览器打开”
+  {
+    const plat = detectSharePlatform();
+    if (plat.wx && !isStandalone()) {
+      let seen = false;
+      try { seen = sessionStorage.getItem('fwl-wx-tip') === '1'; } catch (e) { /* ignore */ }
+      if (!seen) setTimeout(() => { if (state === 'home') ui.showWxTip(); }, 700);
+    }
+  }
+  // 已存档用户通过 PWA 快捷方式进入（?action=review / ?action=quest）：直接进入世界并开始对应功能
+  if (launchPending && saved.avatar && Object.keys(saved.avatar).length) {
+    setTimeout(() => { try { enterWorld(true); } catch (e) { /* ignore */ } }, 450);
+  }
 
   // 调试 / 自动化测试接口
   window.__fairy = {
@@ -2495,6 +2668,11 @@ function boot() {
     get installPrompt() { return installPrompt; },
     get appVersion() { return APP_VERSION; },
     checkForUpdate,
+    openShare,
+    get shareCanvas() { return shareCanvas; },
+    get shareUrl() { return getShareUrl(); },
+    get launchAction() { return launchAction; },
+    get platform() { return detectSharePlatform(); },
     get stats() { return stats; },
     get wordRate() { return wordRate; },
     get gateAnswer() { return gateAnswer; },

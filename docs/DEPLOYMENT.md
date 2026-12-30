@@ -522,3 +522,15 @@ git push origin main
 - 规模：室外可活动半径 54m、14 个场地、281 件可点击物品 / 24 位人物；室内 19.6×13.2m、11 个房间、150 件物品；全站 312 个单词、1154 条音频（约 14.05MB）。
 - 缓存：首访仍只预缓存核心 + 室外音频（758 项，约 9.5MB）；室内 405 条音频（135 个室内独有词）放在 `sw.js` 的 `LAZY` 列表，首次进屋时按需缓存并由页面发送 `WARM_INDOOR` 后台补齐，未进屋不下载。`tools/pack.py` 已同时打包 `LAZY`，zip 约 9.22MB。
 - 验证：`node tools/audit-layout.mjs`（16 项通过 + 1 项历史 emoji 重复警告）、`node tools/p5.mjs`（39 项）、以及 p0–p4 / interact / update 全量回归；详见 `docs/EXPANSION.md`、`docs/audit-layout-report.md`、`docs/REVIEW-FIXES-2026-12-30.md`。
+
+
+---
+
+## v2.1 分享与安装引导（2026-12-30）
+
+- 分享：首页新增「📤 分享给朋友」→ 生成 1080×1440 分享卡片（游戏截图 + 312 词 / 281 物品 / 24 人物 + 二维码）；移动端调用系统分享（优先图片文件，其次链接），桌面端直接复制链接；弹窗内可保存图片、复制链接，并按环境显示安装提示。
+- 分享元数据：`index.html` 新增 `og:title / og:description / og:image / og:url` 与 `twitter:card`，封面图 `assets/share/og-cover.png`（1200×630）。**如绑定自定义域名，请同步修改 `index.html` 中 `og:url`、`og:image`、`twitter:image` 的域名。**
+- 平台引导：微信内置浏览器顶部提示“右上角 ⋯ → 在浏览器打开”（`sessionStorage: fwl-wx-tip`，每次会话一次）；iOS Safari 首次显示“添加到主屏幕”三步引导（`localStorage: fairy-word-land-ios-hint`，点“知道了”后不再显示）。
+- manifest：新增 `id`、`display_override`、`shortcuts`（找一找 `?action=quest`、复习 `?action=review`）与 2 张 `screenshots`；有存档时通过快捷方式打开会直接进入世界并开始对应功能。
+- 缓存：首访预缓存由 758 项增至 761 项（新增 3 张分享图）；`npm run pack` 的 zip 仍可直接上传，部署方式不变。
+- 验证：`node tools/p6.mjs`（20 项）+ p0–p5 / interact / update 全量回归；截图 `docs/images/share-sheet-desktop.png`、`share-sheet-mobile.png`、`share-sheet-desktop-card.png`。

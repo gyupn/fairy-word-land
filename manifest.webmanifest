@@ -1,4 +1,5 @@
 {
+  "id": "./",
   "name": "童话英语乐园 · Fairy Word Land",
   "short_name": "童话英语",
   "description": "面向低龄宝宝的 3D 互动英语启蒙世界：点物品说英语，双击人物聊聊天，听音找物复习。",
@@ -7,6 +8,7 @@
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
   "orientation": "any",
   "background_color": "#8fd8ff",
   "theme_color": "#8fd8ff",
@@ -15,5 +17,25 @@
     { "src": "assets/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
     { "src": "assets/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
     { "src": "assets/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    {
+      "name": "听音找物",
+      "short_name": "找一找",
+      "description": "进入童话世界，开始听音找物任务",
+      "url": "./?action=quest",
+      "icons": [{ "src": "assets/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "听音选图复习",
+      "short_name": "复习",
+      "description": "打开复习卡，听声音选图片",
+      "url": "./?action=review",
+      "icons": [{ "src": "assets/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    }
+  ],
+  "screenshots": [
+    { "src": "assets/share/screenshot-home.png", "sizes": "1080x1920", "type": "image/png", "form_factor": "narrow", "label": "首页：开始探险" },
+    { "src": "assets/share/screenshot-world.png", "sizes": "1080x1920", "type": "image/png", "form_factor": "narrow", "label": "3D 童话世界：点物品说英语" }
   ]
 }

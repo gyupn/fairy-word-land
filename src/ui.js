@@ -46,6 +46,9 @@ export class UI {
     if (name !== 'world') {
       this.closeSheet('collection');
       this.closeSheet('settings');
+      this.closeSheet('shareSheet');
+      const wx = $('wxTip');
+      if (wx) wx.classList.add('hidden');
       this.hideWord();
       this.hideDialogue();
       this.hideQuestBar();
@@ -124,6 +127,14 @@ export class UI {
     $('tutSkip').addEventListener('click', () => this.h.skipTutorial());
     $('btnInstall').addEventListener('click', () => this.h.install());
     $('installClose').addEventListener('click', () => this.h.closeInstallTip());
+    // 分享 / 安装引导（方案 A）
+    $('btnShare').addEventListener('click', () => this.h.openShare());
+    $('btnShareSend').addEventListener('click', () => this.h.sendShare());
+    $('btnShareSave').addEventListener('click', () => this.h.saveShare());
+    $('btnShareCopy').addEventListener('click', () => this.h.copyShare());
+    $('btnShareInstall').addEventListener('click', () => this.h.install());
+    $('wxTipClose').addEventListener('click', () => this.hideWxTip(true));
+    $('iosInstallClose').addEventListener('click', () => this.hideIosInstall(true));
     $('btnResetPos').addEventListener('click', () => { this.closeSheet('settings'); this.h.resetPos(); });
     $('btnEditAvatar').addEventListener('click', () => { this.closeSheet('settings'); this.h.editAvatar(); });
 
@@ -707,6 +718,52 @@ export class UI {
   hideInstallTip() {
     const el = $('installTip');
     if (el) el.classList.add('hidden');
+  }
+
+  // ------------------------------------------------------------ 分享 / 安装引导（方案 A）
+  openShare(canvas, url, install) {
+    const box = $('sharePreview');
+    if (box) {
+      box.innerHTML = '';
+      if (canvas) {
+        canvas.className = 'share-canvas';
+        box.appendChild(canvas);
+      }
+    }
+    const link = $('shareLink');
+    if (link) link.textContent = url;
+    const txt = $('shareInstallText');
+    const btn = $('btnShareInstall');
+    if (txt) txt.textContent = (install && install.text) || '像 App 一样全屏玩，离线也能用';
+    if (btn) btn.classList.toggle('hidden', !(install && install.mode === 'prompt'));
+    const sh = $('shareSheet');
+    if (sh) sh.classList.remove('hidden');
+  }
+
+  showWxTip() {
+    const el = $('wxTip');
+    if (el) el.classList.remove('hidden');
+  }
+
+  hideWxTip(remember) {
+    const el = $('wxTip');
+    if (el) el.classList.add('hidden');
+    if (remember) {
+      try { sessionStorage.setItem('fwl-wx-tip', '1'); } catch (e) { /* ignore */ }
+    }
+  }
+
+  showIosInstall() {
+    const el = $('iosInstall');
+    if (el) el.classList.remove('hidden');
+  }
+
+  hideIosInstall(remember) {
+    const el = $('iosInstall');
+    if (el) el.classList.add('hidden');
+    if (remember) {
+      try { localStorage.setItem('fairy-word-land-ios-hint', '1'); } catch (e) { /* ignore */ }
+    }
   }
 
   // ------------------------------------------------------------ 单词本
