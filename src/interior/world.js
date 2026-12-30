@@ -119,6 +119,7 @@ export function buildInteriorWorld(layout) {
     const holder = group(`item_${data.id}`);
     const obj = data.make();
     obj.userData.phase = data.phase;
+    obj.userData.home = { x: 0, y: 0, z: 0 };
     mergeStatic(obj);
     holder.add(obj);
     holder.position.set(data.x, data.y, data.z);
@@ -164,7 +165,8 @@ export function buildInteriorWorld(layout) {
   }
 
   // ---------------------------------------------------------- 入户门传送门标记（地面光圈 + 🚪 精灵）
-  const portal = { id: 'home_exit', scene: 'town', word: 'home_exit', x: d.x, z: d.z - 0.35, radius: 1.0, prompt: '出门', icon: '🚪' };
+  const exitId = `${layout.id || 'home'}_exit`;
+  const portal = { id: exitId, scene: 'town', word: exitId, x: d.x, z: d.z - 0.35, radius: 1.0, prompt: layout.exitPrompt || '出门', icon: layout.exitIcon || '🚪' };
   const markRing = new THREE.Mesh(
     geo('portalRing', () => new THREE.RingGeometry(0.62, 0.86, 40)),
     new THREE.MeshBasicMaterial({ color: 0xffd166, transparent: true, opacity: 0.75, depthWrite: false, side: THREE.DoubleSide })

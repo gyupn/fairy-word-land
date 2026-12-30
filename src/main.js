@@ -5,7 +5,7 @@ import { Avatar } from './avatar.js';
 import { audio } from './audio.js';
 import { UI } from './ui.js';
 import { ITEMS, DIALOGUES } from './layout.js';
-import { INTERIORS, INTERIOR_ITEMS } from './interior/home.js';
+import { INTERIORS, INTERIOR_ITEMS, TOWN_PORTAL_DEFS } from './interior/index.js';
 import { buildInteriorWorld } from './interior/world.js';
 import { buildPerson, DEFAULT_AVATAR, SKINS, HAIR_COLORS, HAIR_STYLES, SHIRT_COLORS, PANTS_COLORS, HATS, HAT_COLORS } from './person.js';
 import { Quest } from './quest.js';
@@ -304,22 +304,29 @@ function prepareWorldItems(w) {
     .map((it) => ({ x: it.baseX, z: it.baseZ, r: Math.min(interior ? 1.5 : 3.2, Math.max(0.75, it.radius * 0.8)), top: it.topY }));
 }
 
-/** 由室外房子（house）的位置与朝向算出入户门传送门 */
+/** 由室外建筑（小屋 / 商店 / 城堡）的位置与朝向算出门口传送门（配置见 interior/index.js） */
 function buildTownPortals(w) {
-  const house = w.items.find((it) => it.data.word === 'house');
-  if (!house) return [];
-  const ry = house.data.ry;
-  const dx = Math.sin(ry);
-  const dz = Math.cos(ry);
-  const doorX = house.baseX + dx * 2.0;
-  const doorZ = house.baseZ + dz * 2.0;
-  return [{
-    id: 'home_door', scene: 'home', word: 'house',
-    x: doorX, z: doorZ, ry,
-    radius: 2.8, prompt: '进屋', icon: '🚪',
-    // 出门兜底站位（正常情况下恢复到进门前的快照）
-    exit: { x: house.baseX + dx * 4.9, z: house.baseZ + dz * 4.9, heading: ry },
-  }];
+  const out = [];
+  for (const def of TOWN_PORTAL_DEFS) {
+    const bld = w.items.find((it) => it.data.word === def.word);
+    if (!bld) continue;
+    const ry = bld.data.ry || 0;
+    const cs = Math.cos(ry);
+    const sn = Math.sin(ry);
+    const [lx, lz] = def.local;
+    const doorX = bld.baseX + lx * cs + lz * sn;
+    const doorZ = bld.baseZ - lx * sn + lz * cs;
+    // 门朝向（模型局部 +z 旋转后的世界方向），用于出门兜底站位
+    const fx = sn;
+    const fz = cs;
+    out.push({
+      id: def.id, scene: def.scene, word: def.word,
+      x: doorX, z: doorZ, ry,
+      radius: def.radius || 2.8, prompt: def.prompt || '进屋', icon: def.icon || '🚪',
+      exit: { x: doorX + fx * (def.exitDist || 4.9), z: doorZ + fz * (def.exitDist || 4.9), heading: ry },
+    });
+  }
+  return out;
 }
 
 /** 室外门上的提示标记：地面光圈 + 悬浮 🚪 精灵 */
@@ -505,7 +512,7 @@ function switchScene(portal) {
     applyCameraProfile(target);
     if (toInterior) {
       // 通知 Service Worker 优先补齐室内音频缓存（首访未预缓存的室内单词/题目音频）
-      try { if (navigator.serviceWorker && navigator.serviceWorker.controller) navigator.serviceWorker.controller.postMessage({ type: 'WARM_INDOOR' }); } catch (e) { /* ignore */ }
+      try { if (navigator.serviceWorker && navigator.serviceWorker.controller) navigator.serviceWorker.controller.postMessage({ type: 'WARM_INDOOR', scene: target.id }); } catch (e) { /* ignore */ }
       const sp = target.layout.spawn;
       avatar.setPosition(sp.x, sp.z);
       avatar.heading = sp.heading;
@@ -1515,7 +1522,7 @@ function handleTap(cx, cy, ts) {
   if (!item) item = findNearestOnScreen(cx, cy);
   // 靠近门时：没点中物品（或室外点中房子）且点在门附近（屏幕 85px 内）→ 进屋 / 出门
   // 先判物品再判门：避免室内点门垫/门口小物品被传送门抢走（B1）
-  if (activePortal && (!item || (world.kind === 'outdoor' && item.data.word === 'house'))) {
+  if (activePortal && (!item || (world.kind === 'outdoor' && item.data.word === activePortal.word))) {
     const p = activePortal;
     tmpV.set(p.x, 1.2, p.z).project(camera);
     if (tmpV.z < 1 && tmpV.z > -1) {

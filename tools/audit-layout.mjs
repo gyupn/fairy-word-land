@@ -18,7 +18,7 @@ await esbuild.build({
 });
 const require = createRequire(import.meta.url);
 const D = require(tmpOut);
-const { ITEMS, INTERIORS, INTERIOR_ITEMS, DIALOGUES, QUIZZES, PHONETICS, OUTDOOR_ZONES, WORLD_RADIUS, PATHS, NavGrid } = D;
+const { ITEMS, INTERIORS, INTERIOR_ITEMS, TOWN_PORTAL_DEFS, DIALOGUES, QUIZZES, PHONETICS, OUTDOOR_ZONES, WORLD_RADIUS, PATHS, NavGrid } = D;
 const HOME = INTERIORS.home;
 
 const results = [];
@@ -173,146 +173,157 @@ metrics.push(['室外面积', Math.round(Math.PI * WORLD_RADIUS * WORLD_RADIUS),
   }
   add('室外', 'O5 主路中心线无大件阻挡（警告）', warn.length === 0, warn.length ? warn.slice(0, 12).join('; ') : '通过');
 }
-// O6 入户门传送门可达
+// O6 建筑门口传送门可达（小屋 / 商店 / 城堡）
 {
-  const house = outdoor.find((d) => d.word === 'house');
-  const dx = Math.sin(house.ry), dz = Math.cos(house.ry);
-  const doorX = house.x + dx * 2.0, doorZ = house.z + dz * 2.0;
   const colliders = outdoor.flatMap((d) => itemCols(d));
   const nav = new NavGrid(WORLD_RADIUS, colliders, 1.0);
   const reach = buildReach(nav, 0, 8.6);
-  const ok = !!reach.reachableNear(doorX, doorZ, 2.8);
-  add('室外', 'O6 入户门传送门可达', ok, `门(${fmt(doorX)},${fmt(doorZ)})`);
-}
-
-// ============================================================ 二、室内
-const rooms = HOME.rooms;
-const walls = HOME.walls;
-const thick = HOME.wallThick || 0.18;
-const wallRects = walls.map(([x1, z1, x2, z2]) => ({
-  minX: Math.min(x1, x2) - thick / 2, maxX: Math.max(x1, x2) + thick / 2,
-  minZ: Math.min(z1, z2) - thick / 2, maxZ: Math.max(z1, z2) + thick / 2,
-}));
-const homeItems = HOME.items;
-const homeCols = homeItems.flatMap((d) => itemCols(d)); // 全部碰撞圆（含多圆）
-const homeColliderItems = homeItems.filter((d) => effR(d) > 0); // 落地碰撞家具件数
-const homeWords = new Set(homeItems.map((d) => d.word));
-const b = HOME.bounds;
-const homeArea = (b.maxX - b.minX) * (b.maxZ - b.minZ);
-const roomArea = (r) => (r.maxX - r.minX) * (r.maxZ - r.minZ);
-metrics.push(['室内尺寸', `${fmt(b.maxX - b.minX)}×${fmt(b.maxZ - b.minZ)}`, `面积 ${fmt(homeArea)} ㎡`]);
-metrics.push(['室内房间数', rooms.length, rooms.map((r) => r.name).join(' / ')]);
-metrics.push(['室内物品数', homeItems.length, `落地碰撞 ${homeColliderItems.length} 件（${homeCols.length} 个碰撞圆）`]);
-metrics.push(['室内单词', homeWords.size, '']);
-metrics.push(['室内物品密度', fmt(homeItems.length / homeArea), `件/㎡（上限 0.58）`]);
-metrics.push(['室内碰撞件密度', fmt(homeColliderItems.length / homeArea), `件/㎡（上限 0.24）`]);
-
-// I1 房间铺满且不重叠
-{
-  let sum = 0, bad = [];
-  for (const r of rooms) {
-    sum += roomArea(r);
-    if (r.minX < b.minX - 1e-6 || r.maxX > b.maxX + 1e-6 || r.minZ < b.minZ - 1e-6 || r.maxZ > b.maxZ + 1e-6) bad.push(`${r.name} 越界`);
-  }
-  for (let i = 0; i < rooms.length; i++) for (let j = i + 1; j < rooms.length; j++) {
-    const a = rooms[i], c = rooms[j];
-    const ox = Math.min(a.maxX, c.maxX) - Math.max(a.minX, c.minX);
-    const oz = Math.min(a.maxZ, c.maxZ) - Math.max(a.minZ, c.minZ);
-    if (ox > 1e-6 && oz > 1e-6) bad.push(`${a.name} 与 ${c.name} 重叠`);
-  }
-  if (Math.abs(sum - homeArea) > 0.05) bad.push(`房间面积和 ${fmt(sum)} ≠ 外框 ${fmt(homeArea)}`);
-  add('室内', 'I1 房间铺满外框且互不重叠', bad.length === 0, bad.length ? bad.join('; ') : `${rooms.length} 间共 ${fmt(sum)}㎡`);
-}
-// I2 物品在房间内 / 不在墙里
-{
-  const bad = [];
-  for (const d of homeItems) {
-    const room = rooms.find((r) => d.x >= r.minX && d.x <= r.maxX && d.z >= r.minZ && d.z <= r.maxZ);
-    if (!room) { bad.push(`${d.word}(${fmt(d.x)},${fmt(d.z)}) 不在任何房间`); continue; }
-    if (d.y === 0) {
-      for (const w of wallRects) {
-        if (d.x > w.minX + 0.01 && d.x < w.maxX - 0.01 && d.z > w.minZ + 0.01 && d.z < w.maxZ - 0.01) { bad.push(`${d.word}(${fmt(d.x)},${fmt(d.z)}) 在墙体里`); break; }
-      }
-    }
-  }
-  add('室内', 'I2 物品都在房间内且不压墙', bad.length === 0, bad.length ? bad.slice(0, 12).join('; ') : '通过');
-}
-// I3 寻路连通：房间中心 / 门洞 / 每件物品附近可达
-{
-  const nav = new NavGrid(b, homeCols, 0.25, { walls: wallRects, inflate: 0.42 });
-  const reach = buildReach(nav, HOME.spawn.x, HOME.spawn.z);
-  const badRoom = rooms.filter((r) => !reach.reachableNear((r.minX + r.maxX) / 2, (r.minZ + r.maxZ) / 2, 1.6));
-  const badItem = [];
-  for (const d of homeItems) {
-    const need = effR(d) > 0 ? effR(d) + 1.4 : (d.y > 0 ? 3.0 : 2.6);
-    if (!reach.reachableNear(d.x, d.z, need)) badItem.push(`${d.word}(${fmt(d.x)},${fmt(d.z)})`);
-  }
-  add('室内', 'I3 所有房间与物品可达', badRoom.length === 0 && badItem.length === 0,
-    `${badRoom.length ? '房间不可达：' + badRoom.map((r) => r.name).join(',') + '；' : ''}${badItem.length ? '物品不可达：' + badItem.slice(0, 15).join(',') : ''}${!badRoom.length && !badItem.length ? '通过' : ''}`);
-  globalThis.__homeNav = nav;
-  globalThis.__homeReach = reach;
-}
-// I4 门洞宽度与两侧可通行
-{
-  const doors = HOME.doors || [];
-  const nav = globalThis.__homeNav, reach = globalThis.__homeReach;
-  const bad = [];
-  if (!doors.length) bad.push('缺少 doors 数据');
-  for (const d of doors) {
-    if (d.w < 1.4 - 1e-6) bad.push(`门(${fmt(d.x)},${fmt(d.z)}) 宽 ${fmt(d.w)} < 1.4`);
-    const ox = d.dir === 'v' ? 0.65 : 0, oz = d.dir === 'v' ? 0 : 0.65;
-    const a = reach.reachableNear(d.x - ox, d.z - oz, 0.6);
-    const c = d.exterior ? true : reach.reachableNear(d.x + ox, d.z + oz, 0.6);
-    if (!a || !c) bad.push(`门(${fmt(d.x)},${fmt(d.z)}) 两侧不可通行`);
-  }
-  add('室内', 'I4 门洞净宽 ≥1.4m 且两侧可通行', bad.length === 0, bad.length ? bad.join('; ') : `${doors.length} 个门洞`);
-}
-// I5 密度：单间 ≤0.9 件/㎡；整屋 ≤0.58；碰撞件 ≤0.24
-{
-  const bad = [];
-  for (const r of rooms) {
-    const n = homeItems.filter((d) => d.x >= r.minX && d.x <= r.maxX && d.z >= r.minZ && d.z <= r.maxZ).length;
-    const dens = n / roomArea(r);
-    if (dens > 0.9) bad.push(`${r.name} ${n}件/${fmt(roomArea(r))}㎡ = ${fmt(dens)}`);
-  }
-  const total = homeItems.length / homeArea;
-  const cd = homeColliderItems.length / homeArea;
-  if (total > 0.58) bad.push(`整屋密度 ${fmt(total)} > 0.58`);
-  if (cd > 0.24) bad.push(`碰撞件密度 ${fmt(cd)} > 0.24`);
-  add('室内', 'I5 密度上限', bad.length === 0, bad.length ? bad.join('; ') : `整屋 ${fmt(total)} 件/㎡，碰撞件 ${fmt(cd)} 件/㎡`);
-}
-// I6 每间房保留无碰撞空地（r.open 边长，默认 1.6m）
-{
   const bad = [];
   const rows = [];
-  for (const r of rooms) {
-    const need = r.open || 1.6;
-    let found = false;
-    const inset = 0.2;
-    for (let x = r.minX + inset; x + need <= r.maxX - inset + 1e-6 && !found; x += 0.2) {
-      for (let z = r.minZ + inset; z + need <= r.maxZ - inset + 1e-6 && !found; z += 0.2) {
-        let ok = true;
-        for (const c of homeCols) {
-          const nx = Math.max(x, Math.min(c.x, x + need));
-          const nz = Math.max(z, Math.min(c.z, z + need));
-          if (Math.hypot(c.x - nx, c.z - nz) < c.r + 0.1) { ok = false; break; }
+  for (const def of TOWN_PORTAL_DEFS) {
+    const bld = outdoor.find((d) => d.word === def.word);
+    if (!bld) { bad.push(`缺少建筑 ${def.word}`); continue; }
+    const ry = bld.ry || 0;
+    const cs = Math.cos(ry), sn = Math.sin(ry);
+    const doorX = bld.x + def.local[0] * cs + def.local[1] * sn;
+    const doorZ = bld.z - def.local[0] * sn + def.local[1] * cs;
+    const ok = !!reach.reachableNear(doorX, doorZ, def.radius || 2.8);
+    rows.push(`${def.word}(${fmt(doorX)},${fmt(doorZ)})${ok ? '✓' : '✗'}`);
+    if (!ok) bad.push(`${def.word} 门口不可达(${fmt(doorX)},${fmt(doorZ)})`);
+  }
+  add('室外', 'O6 建筑门口传送门可达', bad.length === 0, bad.length ? bad.join('; ') : rows.join(' '));
+}
+
+// ============================================================ 二、室内（遍历所有可进入的室内布局）
+const interiorWords = new Set(INTERIOR_ITEMS.map((d) => d.word));
+for (const [lid, L] of Object.entries(INTERIORS)) {
+  const tag = L.name || lid;
+  const rooms = L.rooms;
+  const walls = L.walls;
+  const thick = L.wallThick || 0.18;
+  const wallRects = walls.map(([x1, z1, x2, z2]) => ({
+    minX: Math.min(x1, x2) - thick / 2, maxX: Math.max(x1, x2) + thick / 2,
+    minZ: Math.min(z1, z2) - thick / 2, maxZ: Math.max(z1, z2) + thick / 2,
+  }));
+  const homeItems = L.items;
+  const homeCols = homeItems.flatMap((d) => itemCols(d)); // 全部碰撞圆（含多圆）
+  const homeColliderItems = homeItems.filter((d) => effR(d) > 0); // 落地碰撞家具件数
+  const homeWords = new Set(homeItems.map((d) => d.word));
+  const b = L.bounds;
+  const homeArea = (b.maxX - b.minX) * (b.maxZ - b.minZ);
+  const roomArea = (r) => (r.maxX - r.minX) * (r.maxZ - r.minZ);
+  const pid = (id) => `${id}[${lid}]`;
+  metrics.push([`室内尺寸（${tag}）`, `${fmt(b.maxX - b.minX)}×${fmt(b.maxZ - b.minZ)}`, `面积 ${fmt(homeArea)} ㎡`]);
+  metrics.push([`室内房间数（${tag}）`, rooms.length, rooms.map((r) => r.name).join(' / ')]);
+  metrics.push([`室内物品数（${tag}）`, homeItems.length, `落地碰撞 ${homeColliderItems.length} 件（${homeCols.length} 个碰撞圆）`]);
+  metrics.push([`室内单词（${tag}）`, homeWords.size, '']);
+  metrics.push([`室内物品密度（${tag}）`, fmt(homeItems.length / homeArea), `件/㎡（上限 0.58）`]);
+  metrics.push([`室内碰撞件密度（${tag}）`, fmt(homeColliderItems.length / homeArea), `件/㎡（上限 0.24）`]);
+
+  // I1 房间铺满且不重叠
+  {
+    let sum = 0, bad = [];
+    for (const r of rooms) {
+      sum += roomArea(r);
+      if (r.minX < b.minX - 1e-6 || r.maxX > b.maxX + 1e-6 || r.minZ < b.minZ - 1e-6 || r.maxZ > b.maxZ + 1e-6) bad.push(`${r.name} 越界`);
+    }
+    for (let i = 0; i < rooms.length; i++) for (let j = i + 1; j < rooms.length; j++) {
+      const ra = rooms[i], rc = rooms[j];
+      const ox = Math.min(ra.maxX, rc.maxX) - Math.max(ra.minX, rc.minX);
+      const oz = Math.min(ra.maxZ, rc.maxZ) - Math.max(ra.minZ, rc.minZ);
+      if (ox > 1e-6 && oz > 1e-6) bad.push(`${ra.name} 与 ${rc.name} 重叠`);
+    }
+    if (Math.abs(sum - homeArea) > 0.05) bad.push(`房间面积和 ${fmt(sum)} ≠ 外框 ${fmt(homeArea)}`);
+    add('室内', pid('I1 房间铺满外框且互不重叠'), bad.length === 0, bad.length ? `${tag}：${bad.join('; ')}` : `${tag}：${rooms.length} 间共 ${fmt(sum)}㎡`);
+  }
+  // I2 物品在房间内 / 不在墙里
+  {
+    const bad = [];
+    for (const d of homeItems) {
+      const room = rooms.find((r) => d.x >= r.minX && d.x <= r.maxX && d.z >= r.minZ && d.z <= r.maxZ);
+      if (!room) { bad.push(`${d.word}(${fmt(d.x)},${fmt(d.z)}) 不在任何房间`); continue; }
+      if (d.y === 0) {
+        for (const w of wallRects) {
+          if (d.x > w.minX + 0.01 && d.x < w.maxX - 0.01 && d.z > w.minZ + 0.01 && d.z < w.maxZ - 0.01) { bad.push(`${d.word}(${fmt(d.x)},${fmt(d.z)}) 在墙体里`); break; }
         }
-        if (ok) found = true;
       }
     }
-    rows.push(`${r.name}:${found ? '✓' : '✗'}${need}m`);
-    if (!found) bad.push(`${r.name} 没有 ${need}×${need}m 空地`);
+    add('室内', pid('I2 物品都在房间内且不压墙'), bad.length === 0, bad.length ? `${tag}：${bad.slice(0, 12).join('; ')}` : `${tag}：通过`);
   }
-  add('室内', 'I6 每间保留无碰撞空地', bad.length === 0, bad.length ? bad.join('; ') : rows.join(' '));
-  metrics.push(['每间空地检查', rows.join(' '), '']);
+  // I3 寻路连通：房间中心 / 门洞 / 每件物品附近可达
+  const nav = new NavGrid(b, homeCols, 0.25, { walls: wallRects, inflate: 0.42 });
+  const reach = buildReach(nav, L.spawn.x, L.spawn.z);
+  {
+    const badRoom = rooms.filter((r) => !reach.reachableNear((r.minX + r.maxX) / 2, (r.minZ + r.maxZ) / 2, 1.6));
+    const badItem = [];
+    for (const d of homeItems) {
+      const need = effR(d) > 0 ? effR(d) + 1.4 : (d.y > 0 ? 3.0 : 2.6);
+      if (!reach.reachableNear(d.x, d.z, need)) badItem.push(`${d.word}(${fmt(d.x)},${fmt(d.z)})`);
+    }
+    add('室内', pid('I3 所有房间与物品可达'), badRoom.length === 0 && badItem.length === 0,
+      `${badRoom.length ? tag + ' 房间不可达：' + badRoom.map((r) => r.name).join(',') + '；' : ''}${badItem.length ? tag + ' 物品不可达：' + badItem.slice(0, 15).join(',') : ''}${!badRoom.length && !badItem.length ? tag + '：通过' : ''}`);
+  }
+  // I4 门洞宽度与两侧可通行
+  {
+    const doors = L.doors || [];
+    const bad = [];
+    if (!doors.length) bad.push('缺少 doors 数据');
+    for (const d of doors) {
+      if (d.w < 1.4 - 1e-6) bad.push(`门(${fmt(d.x)},${fmt(d.z)}) 宽 ${fmt(d.w)} < 1.4`);
+      const ox = d.dir === 'v' ? 0.65 : 0, oz = d.dir === 'v' ? 0 : 0.65;
+      const a1 = reach.reachableNear(d.x - ox, d.z - oz, 0.6);
+      const c1 = d.exterior ? true : reach.reachableNear(d.x + ox, d.z + oz, 0.6);
+      if (!a1 || !c1) bad.push(`门(${fmt(d.x)},${fmt(d.z)}) 两侧不可通行`);
+    }
+    add('室内', pid('I4 门洞净宽 ≥1.4m 且两侧可通行'), bad.length === 0, bad.length ? `${tag}：${bad.join('; ')}` : `${tag}：${doors.length} 个门洞`);
+  }
+  // I5 密度：单间 ≤0.9 件/㎡；整屋 ≤0.58；碰撞件 ≤0.24
+  {
+    const bad = [];
+    for (const r of rooms) {
+      const n = homeItems.filter((d) => d.x >= r.minX && d.x <= r.maxX && d.z >= r.minZ && d.z <= r.maxZ).length;
+      const dens = n / roomArea(r);
+      if (dens > 0.9) bad.push(`${r.name} ${n}件/${fmt(roomArea(r))}㎡ = ${fmt(dens)}`);
+    }
+    const total = homeItems.length / homeArea;
+    const cd = homeColliderItems.length / homeArea;
+    if (total > 0.58) bad.push(`整屋密度 ${fmt(total)} > 0.58`);
+    if (cd > 0.24) bad.push(`碰撞件密度 ${fmt(cd)} > 0.24`);
+    add('室内', pid('I5 密度上限'), bad.length === 0, bad.length ? `${tag}：${bad.join('; ')}` : `${tag}：整屋 ${fmt(total)} 件/㎡，碰撞件 ${fmt(cd)} 件/㎡`);
+  }
+  // I6 每间房保留无碰撞空地（r.open 边长，默认 1.6m）
+  {
+    const bad = [];
+    const rows = [];
+    for (const r of rooms) {
+      const need = r.open || 1.6;
+      let found = false;
+      const inset = 0.2;
+      for (let x = r.minX + inset; x + need <= r.maxX - inset + 1e-6 && !found; x += 0.2) {
+        for (let z = r.minZ + inset; z + need <= r.maxZ - inset + 1e-6 && !found; z += 0.2) {
+          let ok = true;
+          for (const c of homeCols) {
+            const nx = Math.max(x, Math.min(c.x, x + need));
+            const nz = Math.max(z, Math.min(c.z, z + need));
+            if (Math.hypot(c.x - nx, c.z - nz) < c.r + 0.1) { ok = false; break; }
+          }
+          if (ok) found = true;
+        }
+      }
+      rows.push(`${r.name}:${found ? '✓' : '✗'}${need}m`);
+      if (!found) bad.push(`${r.name} 没有 ${need}×${need}m 空地`);
+    }
+    add('室内', pid('I6 每间保留无碰撞空地'), bad.length === 0, bad.length ? `${tag}：${bad.join('; ')}` : `${tag}：${rows.join(' ')}`);
+    metrics.push([`每间空地检查（${tag}）`, rows.join(' '), '']);
+  }
 }
 
 // ============================================================ 三、数据完整性
 const allWords = new Map();
 for (const d of [...ITEMS, ...INTERIOR_ITEMS]) if (!allWords.has(d.word)) allWords.set(d.word, d);
 const wordList = [...allWords.keys()];
-metrics.push(['全站单词总数', wordList.length, `室外 ${outdoorWords.size} + 室内独有 ${[...homeWords].filter((w) => !outdoorWords.has(w)).length}`]);
-metrics.push(['室内新词（相对室外）', [...homeWords].filter((w) => !outdoorWords.has(w)).length, '']);
+metrics.push(['全站单词总数', wordList.length, `室外 ${outdoorWords.size} + 室内独有 ${[...interiorWords].filter((w) => !outdoorWords.has(w)).length}`]);
+metrics.push(['室内新词（相对室外）', [...interiorWords].filter((w) => !outdoorWords.has(w)).length, '']);
 // D1 音标
 {
   const missing = wordList.filter((w) => !PHONETICS[w]);

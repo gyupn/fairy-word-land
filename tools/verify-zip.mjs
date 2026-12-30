@@ -65,7 +65,7 @@ const lazySample = ['assets/audio/words/oven.mp3', 'assets/audio/words-normal/dr
 const lazyOk = lazySample.every((f) => fs.existsSync(path.join(dir, f)));
 const lazyCount = JSON.parse(fs.readFileSync(path.join(dir, 'sw.js'), 'utf8').match(/const LAZY = (\[.*?\]);/s)[1]).length;
 console.log('state:', JSON.stringify(st), '| cache:', JSON.stringify(cache), '| tap:', JSON.stringify(tap), '| lazy:', JSON.stringify({ lazyOk, lazyCount }), '| errors:', errs.length ? errs.slice(0, 3) : 'none');
-console.log(cache.total >= EXPECT && cache.total <= EXPECT + 20 && lazyOk && lazyCount === 405 && tap.last === 'words/apple.mp3' && errs.length === 0 ? 'ZIP OK' : 'ZIP CHECK FAILED');
+console.log(cache.total >= EXPECT && cache.total <= EXPECT + 20 && lazyOk && lazyCount === 480 && tap.last === 'words/apple.mp3' && errs.length === 0 ? 'ZIP OK' : 'ZIP CHECK FAILED');
 await browser.close();
 server.close();
 fs.rmSync(dir, { recursive: true, force: true });

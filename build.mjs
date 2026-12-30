@@ -52,14 +52,31 @@ function genSW(version, appName, cssName) {
   const audioManifest = JSON.parse(fs.readFileSync('assets/audio/manifest.json', 'utf8'));
   const indoor = new Set(audioManifest.indoorWords || []);
   const audioFiles = new Set();
-  const lazyFiles = new Set();
-  // 室内独有词的单词 / 正常语速 / 题目音频：不随首访预缓存，进入室内时按需缓存 + 空闲后台补齐
+  // 室内独有词的单词 / 正常语速 / 题目音频：不随首访预缓存；按场景分组，进入对应室内时只补该场景
+  const byScene = audioManifest.indoorByScene && Object.keys(audioManifest.indoorByScene).length
+    ? audioManifest.indoorByScene
+    : { home: audioManifest.indoorWords || [] };
+  const lazyBySceneFiles = {};
+  for (const [sid, list] of Object.entries(byScene)) {
+    const set = new Set();
+    for (const w of list || []) {
+      for (const k of ['words', 'wordsNormal', 'find']) {
+        const f = audioManifest[k] && audioManifest[k][w];
+        if (f && f.endsWith('.mp3')) set.add('assets/audio/' + f);
+      }
+    }
+    lazyBySceneFiles[sid] = [...set];
+  }
+  const grouped = new Set(Object.values(lazyBySceneFiles).flat());
+  const restLazy = [];
   for (const w of indoor) {
     for (const k of ['words', 'wordsNormal', 'find']) {
       const f = audioManifest[k] && audioManifest[k][w];
-      if (f && f.endsWith('.mp3')) lazyFiles.add('assets/audio/' + f);
+      if (f && f.endsWith('.mp3') && !grouped.has('assets/audio/' + f)) restLazy.push('assets/audio/' + f);
     }
   }
+  if (restLazy.length) lazyBySceneFiles.other = [...new Set(restLazy)];
+  const lazyFiles = new Set(Object.values(lazyBySceneFiles).flat());
   // 递归收集清单里所有 .mp3 路径（单词/正常语速/题目/对话/字母/问答）
   const walk = (v) => {
     if (typeof v === 'string') { if (v.endsWith('.mp3')) audioFiles.add('assets/audio/' + v); }
@@ -75,20 +92,30 @@ function genSW(version, appName, cssName) {
   const core = ['index.html', `src/${cssName}`, `assets/${appName}`, 'manifest.webmanifest', 'assets/audio/manifest.json', ...icons, ...shareImgs];
   const precache = [...core, ...[...audioFiles].filter((f) => !lazyFiles.has(f))].filter((f) => fs.existsSync(f)).map((f) => './' + f);
   const lazy = [...lazyFiles].filter((f) => fs.existsSync(f)).map((f) => './' + f);
+  const lazyByScene = {};
+  for (const [sid, list] of Object.entries(lazyBySceneFiles)) {
+    lazyByScene[sid] = list.filter((f) => fs.existsSync(f)).map((f) => './' + f);
+  }
   const tpl = `/* 童话英语乐园 Service Worker（由 build.mjs 自动生成，请勿手动修改） */
 const VERSION = '__VER__';
 const PRECACHE = __PRECACHE__;
 const LAZY = __LAZY__;
-let warming = false;
+const LAZY_BY_SCENE = __LAZY_BY_SCENE__;
+const warming = {};
 
-// 后台补齐：只在页面进入室内时收到 WARM_INDOOR 才触发（首访未进屋不下载室内音频，失败不影响使用）
-async function warmLazy() {
-  if (warming || !LAZY.length) return;
-  warming = true;
+// 后台补齐：页面进入某室内场景时收到 WARM_INDOOR（带 scene）才触发，只补该场景的室内音频（首访未进屋不下载）
+async function warmLazy(scene) {
+  if (!scene) {
+    for (const k of Object.keys(LAZY_BY_SCENE)) await warmLazy(k);
+    return;
+  }
+  const list = LAZY_BY_SCENE[scene] || [];
+  if (warming[scene] || !list.length) return;
+  warming[scene] = true;
   try {
     const cache = await caches.open(VERSION);
-    for (let i = 0; i < LAZY.length; i += 8) {
-      const chunk = LAZY.slice(i, i + 8);
+    for (let i = 0; i < list.length; i += 8) {
+      const chunk = list.slice(i, i + 8);
       await Promise.allSettled(chunk.map(async (u) => {
         const req = new Request(u, { cache: 'reload' });
         if (await cache.match(req)) return;
@@ -96,11 +123,11 @@ async function warmLazy() {
         if (res && res.ok) await cache.put(req, res);
       }));
     }
-  } catch (e) { /* ignore */ } finally { warming = false; }
+  } catch (e) { /* ignore */ } finally { warming[scene] = false; }
 }
 
 self.addEventListener('message', (event) => {
-  if (event.data && event.data.type === 'WARM_INDOOR') warmLazy();
+  if (event.data && event.data.type === 'WARM_INDOOR') warmLazy(event.data.scene);
 });
 
 self.addEventListener('install', (event) => {
@@ -177,7 +204,7 @@ self.addEventListener('fetch', (event) => {
   })());
 });
 `;
-  fs.writeFileSync('sw.js', tpl.replace('__VER__', version).replace('__PRECACHE__', JSON.stringify(precache)).replace('__LAZY__', JSON.stringify(lazy)));
+  fs.writeFileSync('sw.js', tpl.replace('__VER__', version).replace('__PRECACHE__', JSON.stringify(precache)).replace('__LAZY__', JSON.stringify(lazy)).replace('__LAZY_BY_SCENE__', JSON.stringify(lazyByScene)));
   console.log(`[sw] sw.js 已生成：首访预缓存 ${precache.length} 个，室内按需 ${lazy.length} 个，版本 ${version}`);
 }
 

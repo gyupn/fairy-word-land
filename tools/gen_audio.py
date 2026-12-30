@@ -111,7 +111,7 @@ def build_jobs(data):
             opts.append({'a': a_rel, 'r': r_rel})
         quiz_map[word] = {'q': q_rel, 'options': opts}
     manifest = {
-        'version': 3,
+        'version': 4,
         'words': words_map,
         'wordsNormal': words_normal_map,
         'find': find_map,
@@ -119,6 +119,7 @@ def build_jobs(data):
         'letters': letters_map,
         'quiz': quiz_map,
         'indoorWords': data.get('interiorOnly') or [],
+        'indoorByScene': data.get('indoorByScene') or {},
     }
     return jobs, manifest
 

@@ -365,7 +365,8 @@ export function makeBalloon() {
   one(-0.5, 2.85, 0.1, 0x6cb8ff, 0.72);
   part(g, 'sphere', 0xb9814f, [0, 0.06, 0], { s: [0.16, 0.08, 0.16] });
   g.userData.anim = (t, dt, grp) => {
-    grp.position.y = grp.userData.home.y + Math.sin(t * 1.4) * 0.12;
+    const home = grp.userData.home || { x: 0, y: 0, z: 0 };
+    grp.position.y = home.y + Math.sin(t * 1.4) * 0.12;
     grp.rotation.z = Math.sin(t * 1.1) * 0.05;
   };
   return g;

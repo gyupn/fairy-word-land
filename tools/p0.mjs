@@ -371,7 +371,7 @@ const pack = await page.evaluate(() => {
     quizR: a._resolvePack({ type: 'quiz', word: 'mom', part: 'r0' }),
   };
 });
-check('内置音频包完整（单词 / 正常语速 / 题目 / 对话 / 字母 / 问答）', pack.words === 312 && pack.wordsNormal === 312 && pack.find === 312 && pack.dlg === 72 && pack.letters === 26 && pack.quiz === 24 && pack.police === 'dialogues/police-officer-3.mp3' && pack.ice === 'words/ice-cream.mp3' && pack.findIce === 'find/ice-cream.mp3' && pack.normal === 'words-normal/apple.mp3' && pack.quizQ === 'quiz/mom-q.mp3' && pack.quizR === 'quiz/mom-r1.mp3', JSON.stringify(pack));
+check('内置音频包完整（单词 / 正常语速 / 题目 / 对话 / 字母 / 问答）', pack.words === 337 && pack.wordsNormal === 337 && pack.find === 337 && pack.dlg === 72 && pack.letters === 26 && pack.quiz === 24 && pack.police === 'dialogues/police-officer-3.mp3' && pack.ice === 'words/ice-cream.mp3' && pack.findIce === 'find/ice-cream.mp3' && pack.normal === 'words-normal/apple.mp3' && pack.quizQ === 'quiz/mom-q.mp3' && pack.quizR === 'quiz/mom-r1.mp3', JSON.stringify(pack));
 
 const fb = await page.evaluate(async () => {
   const a = window.__fairy.audio;
@@ -415,7 +415,7 @@ const firstVisitCache = await page.evaluate(async () => {
   const urls = (await c.keys()).map((r) => r.url);
   return { total: urls.length, hasOven: urls.some((u) => u.includes('words/oven.mp3')), hasDress: urls.some((u) => u.includes('words/dress.mp3')), hasApple: urls.some((u) => u.includes('words/apple.mp3')) };
 });
-check('Service Worker 首访预缓存核心与室外音频（758 项；未进屋不下载室内音频）', cacheInfo.keys.some((k) => k.startsWith('fwl-')) && firstVisitCache.total >= 700 && firstVisitCache.total <= 800 && firstVisitCache.hasApple && !firstVisitCache.hasOven && !firstVisitCache.hasDress, JSON.stringify({ ...cacheInfo, ...firstVisitCache }));
+check('Service Worker 首访预缓存核心与室外音频（761 项；未进屋不下载室内音频）', cacheInfo.keys.some((k) => k.startsWith('fwl-')) && firstVisitCache.total >= 700 && firstVisitCache.total <= 800 && firstVisitCache.hasApple && !firstVisitCache.hasOven && !firstVisitCache.hasDress, JSON.stringify({ ...cacheInfo, ...firstVisitCache }));
 await shot('69-p0-pwa-installed');
 
 // 断网后重新加载并进入世界

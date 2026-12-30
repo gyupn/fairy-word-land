@@ -52,8 +52,8 @@ const shot = (n) => page.screenshot({ path: path.join(OUT, `${n}.png`) });
   const indoor = manifest.indoorWords || [];
   const lazyOk = lazy.length === indoor.length * 3 && lazy.every((u) => fs.existsSync(path.join(ROOT, u)));
   const preOk = pre.length >= 750 && pre.every((u) => fs.existsSync(path.join(ROOT, u)));
-  check('P5-1', '音频清单与 SW 分桶：312 词 / 1154 条；首访预缓存 758 项（核心+室外），室内 405 条按需缓存',
-    Object.keys(manifest.words).length === 312 && Object.keys(manifest.quiz).length === 24 && indoor.length === 135 && preOk && lazyOk && !pre.some((u) => lazy.includes(u)),
+  check('P5-1', '音频清单与 SW 分桶：337 词 / 1229 条；首访预缓存 761 项（核心+室外），室内 480 条按需缓存',
+    Object.keys(manifest.words).length === 337 && Object.keys(manifest.quiz).length === 24 && indoor.length === 160 && preOk && lazyOk && !pre.some((u) => lazy.includes(u)),
     JSON.stringify({ words: Object.keys(manifest.words).length, quiz: Object.keys(manifest.quiz).length, indoor: indoor.length, pre: pre.length, lazy: lazy.length }));
 }
 
@@ -83,8 +83,8 @@ const scale = await page.evaluate(() => {
   });
   return { items: w.items.length, npcs, words: F.allWords.length, zones, bounds: w.bounds, portal: { x: w.portals[0].x, z: w.portals[0].z } };
 });
-check('P5-2', '室外规模：半径 54m、281 件可点击物品、24 位人物、312 个单词',
-  scale.items >= 275 && scale.npcs === 24 && scale.words === 312 && scale.bounds === 54,
+check('P5-2', '室外规模：半径 54m、281 件可点击物品、24 位人物、337 个单词',
+  scale.items >= 275 && scale.npcs === 24 && scale.words === 337 && scale.bounds === 54,
   JSON.stringify({ items: scale.items, npcs: scale.npcs, words: scale.words, bounds: scale.bounds }));
 check('P5-3', '5 个新场地（童话城堡/果园花园/动物乐园/阳光沙滩/玩具乐园）均有 14+ 物品且从广场可达',
   scale.zones.every((z) => z.count >= 14 && z.reach),

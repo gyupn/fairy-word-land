@@ -538,3 +538,18 @@ git push origin main
 - manifest：新增 `id`、`display_override`、`shortcuts`（找一找 `?action=quest`、复习 `?action=review`）与 2 张 `screenshots`；有存档时通过快捷方式打开会直接进入世界并开始对应功能。
 - 缓存：首访预缓存由 758 项增至 761 项（新增 3 张分享图）；`npm run pack` 的 zip 仍可直接上传，部署方式不变。
 - 验证：`node tools/p6.mjs`（20 项）+ p0–p5 / interact / update 全量回归；截图 `docs/images/share-sheet-desktop.png`、`share-sheet-mobile.png`、`share-sheet-desktop-card.png`。
+
+
+---
+
+## v2.2 商店与城堡室内探索（2026-12-30）
+
+- 新增两个可进入的室内场景（沿用小屋的室内框架，布局数据驱动、懒构建）：
+  - **商店（童话杂货铺）**：12×8m、3 个区域（营业厅 / 仓库 / 收银角）、41 件物品、14 个新词（candy、chocolate、chips、lollipop、yogurt、crayon、sticker、cart、counter、money、coin、bag、tissue、box）。
+  - **城堡（童话城堡一层）**：20×14m、6 个房间（门厅 / 王座厅 / 宴会厅 / 守卫室 / 藏宝室 / 公主房）、65 件物品、11 个新词（king、queen、prince、dragon、knight、sword、shield、throne、gold、gem、map）。
+  - 其余物品全部复用已有 312 词；新增 25 词（全站 337 词）、新增 75 条音频（全站 1229 条 / 约 14.84MB）。
+- 传送门：`src/interior/index.js` 的 `TOWN_PORTAL_DEFS` 配置化（小屋 / 商店 / 城堡），按钮文案「进小屋 / 进商店 / 进城堡」，出门「出小屋 / 出商店 / 出城堡」并恢复进门前位置；室内出口 portal id 改为 `<scene>_exit`。
+- 音频分桶：`manifest.json` v4 新增 `indoorByScene`（home 135 / shop 14 / castle 11）；`sw.js` 生成 `LAZY_BY_SCENE`，进入某室内时页面发 `WARM_INDOOR { scene }` 只补齐该场景音频（首访预缓存仍 761 项不变，LAZY 共 480 条）。
+- 修复：室内构建未设置 `obj.userData.home` 导致带漂浮动画的物品（气球）每帧报错、阻断相机与传送门提示的问题。
+- 验证：`node tools/audit-layout.mjs`（29 项：通过 28 / 失败 0 / 警告 1）、`node tools/p7.mjs`（21 项）以及 p0–p6 / interact / update / verify-zip 全量回归；文档 `docs/INTERIORS.md`（自动生成）、截图 `docs/images/exp-shop-*.png`、`exp-castle-*.png`。
+- 部署包：1244 个文件 / 12.30 MB（`npm run pack`）。

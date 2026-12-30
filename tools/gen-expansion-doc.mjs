@@ -18,7 +18,7 @@ const HOME = INTERIORS.home;
 const NEW_WORDS = 'castle|tower|gate|flag|crown|treasure|bridge|carriage|unicorn|wand|hot air balloon|fireworks|princess|pear|peach|cherry|lemon|grape|tomato|corn|potato|sunflower|rose|tulip|watering can|scarecrow|well|gardener|giraffe|zebra|hippo|kangaroo|koala|penguin|tiger|camel|peacock|parrot|zookeeper|beach|lighthouse|surfboard|sunglasses|shell|starfish|crab|seagull|spade|lifeguard|puppet|spinning top|yo-yo|marble|dressing table|stool|pajamas|curtain|hanger|bunk bed|piggy bank|night light|toy box|rocking horse|easel|dishwasher|cutting board|apron|kitchen island|rice cooker|blender|oven|toaster|ladle|dryer|detergent|mop|drying rack|ironing board|iron|laundry basket|vacuum cleaner|vase|speaker|cushion|floor lamp|robot vacuum|fish tank|photo frame|tablecloth|placemat|fruit plate|candle|sideboard|high chair|shower|bath mat|shower curtain|printer|notebook|pen|pencil|eraser|ruler|scissors|glue|stapler|mask|shoe bench|raincoat|handbag|package|telescope|flower stand|rocking chair|cat bed|hammock|wind chime|birdcage|clothes|gloves|socks|dress|shirt|coat|pants|scarf|bathrobe|comb|hair dryer|scale|suitcase|jewelry box'.split('|');
 const newSet = new Set(NEW_WORDS);
 const wordInfo = new Map();
-for (const d of [...ITEMS, ...INTERIOR_ITEMS]) if (!wordInfo.has(d.word)) wordInfo.set(d.word, d);
+for (const d of [...ITEMS, ...HOME.items]) if (!wordInfo.has(d.word)) wordInfo.set(d.word, d);
 
 const NEW_ZONES = ['castle', 'orchard', 'zoo', 'beach', 'toys'];
 const outNew = ITEMS.filter((d) => NEW_ZONES.includes(OUTDOOR_ZONES.find((z) => Math.hypot(d.x - z.x, d.z - z.z) <= (z.r || 10))?.id));
@@ -51,7 +51,7 @@ for (const r of HOME.rooms) {
 }
 
 // ---------------- 新词总表
-const outNewWords = NEW_WORDS.filter((w) => !INTERIOR_ITEMS.some((d) => d.word === w) || ITEMS.some((d) => d.word === w));
+const outNewWords = NEW_WORDS.filter((w) => !HOME.items.some((d) => d.word === w) || ITEMS.some((d) => d.word === w));
 let wordTable = '| # | 单词 | 中文 | 音标 | 分类 | 出现位置 |\n|---|---|---|---|---|---|\n';
 NEW_WORDS.forEach((w, i) => {
   const info = wordInfo.get(w);
@@ -69,12 +69,15 @@ const outCount = ITEMS.length, npcCount = ITEMS.filter((d) => d.kind === 'npc').
 const homeArea = (HOME.bounds.maxX - HOME.bounds.minX) * (HOME.bounds.maxZ - HOME.bounds.minZ);
 const homeItems = HOME.items.length, homeColliders = HOME.items.filter((d) => d.collide > 0).length;
 const homeWords = new Set(HOME.items.map((d) => d.word)).size;
-const allWords = new Set([...ITEMS, ...INTERIOR_ITEMS].map((d) => d.word)).size;
+const allWords = new Set([...ITEMS, ...HOME.items].map((d) => d.word)).size;
 const outArea = Math.PI * 54 * 54;
 const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'assets/audio/manifest.json'), 'utf8'));
 const sw = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
 const preN = JSON.parse(sw.match(/const PRECACHE = (\[.*?\]);/s)[1]).length;
-const lazyN = JSON.parse(sw.match(/const LAZY = (\[.*?\]);/s)[1]).length;
+// v2 文档只统计小屋的室内音频（135 个室内独有词 × 3 = 405 条）
+const outWordSet = new Set(ITEMS.map((d) => d.word));
+const homeOnlyWords = [...new Set(HOME.items.map((d) => d.word))].filter((w) => !outWordSet.has(w));
+const lazyN = homeOnlyWords.length * 3;
 
 const md = `# 地图扩展说明（v2：室外 5 个新场地 + 室内 11 个房间）
 
