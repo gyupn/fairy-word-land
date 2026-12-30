@@ -117,7 +117,7 @@ const inside = await page.evaluate(() => {
     camY: F.camera.position.y, sceneKids: w.scene.children.length, inInteriorScene: w.scene === F.avatar.root.parent,
   };
 });
-check('P4-2', '点「进屋」进入独立室内场景：加载 78 个室内物品（约 73 个单词）、角色到玄关出生点、相机切到室内参数', inside.sceneId === 'home' && inside.id === 'home' && inside.kind === 'interior' && inside.items >= 70 && inside.words >= 65 && Math.abs(inside.pos[0] - inside.spawn[0]) < 0.05 && Math.abs(inside.pos[1] - inside.spawn[1]) < 0.05 && inside.yaw === 0 && Math.abs(inside.pitch - inside.pitchBase) < 0.02 && inside.zoom === 1 && inside.inInteriorScene, JSON.stringify({ items: inside.items, words: inside.words, pos: inside.pos, pitch: +inside.pitch.toFixed(2), mapType: inside.mapType }));
+check('P4-2', '点「进屋」进入独立室内场景：加载 150 个室内物品（约 142 个单词）、角色到玄关出生点、相机切到室内参数', inside.sceneId === 'home' && inside.id === 'home' && inside.kind === 'interior' && inside.items >= 70 && inside.words >= 65 && Math.abs(inside.pos[0] - inside.spawn[0]) < 0.05 && Math.abs(inside.pos[1] - inside.spawn[1]) < 0.05 && inside.yaw === 0 && Math.abs(inside.pitch - inside.pitchBase) < 0.02 && inside.zoom === 1 && inside.inInteriorScene, JSON.stringify({ items: inside.items, words: inside.words, pos: inside.pos, pitch: +inside.pitch.toFixed(2), mapType: inside.mapType }));
 check('P4-2', '进入时保存室外快照、切换小地图为室内平面图、遮罩已收起、出生点不显示「出门」按钮', inside.hasSnap && Math.abs(inside.snap.x - snapBefore.x) < 0.05 && Math.abs(inside.snap.z - snapBefore.z) < 0.05 && Math.abs(inside.snap.yaw - snapBefore.yaw) < 0.01 && Math.abs(inside.snap.pitch - snapBefore.pitch) < 0.01 && Math.abs(inside.snap.zoom - snapBefore.zoom) < 0.01 && inside.mapType === 'interior' && !inside.fade && inside.portalHidden, JSON.stringify({ snap: inside.snap, mapType: inside.mapType, portalHidden: inside.portalHidden }));
 await wait(600);
 await shot('91-home-inside');
@@ -162,7 +162,7 @@ const navRes = await page.evaluate(() => {
   const walls = F.world.walls;
   const inWall = (x, z) => walls.some((w) => x > w.minX + 0.02 && x < w.maxX - 0.02 && z > w.minZ + 0.02 && z < w.maxZ - 0.02);
   const sp = F.world.layout.spawn;
-  const routes = [[-4.0, -1.0], [3.5, 0.5], [2.5, -2.0], [4.0, 3.5], [-4.0, 2.5], [1.0, 4.0]];
+  const routes = [[-6.5, -3.5], [-1.5, -3.0], [4.0, -4.5], [8.5, -4.0], [-7.5, -1.0], [7.0, 0.0], [6.0, 2.0], [-6.0, 4.5], [7.0, 5.0], [1.3, 6.0]];
   let cross = false;
   let okRoutes = 0;
   for (const [tx, tz] of routes) {
@@ -182,11 +182,11 @@ const navRes = await page.evaluate(() => {
   }
   return {
     okRoutes, total: routes.length, cross,
-    wallBlocked: !F.nav.isWalkable(0, -4.6) && !F.nav.isWalkable(0, 4.6) && !F.nav.isWalkable(-1.5, -0.9),
-    doorOpen: F.nav.isWalkable(-4.0, -1.0) && F.nav.isWalkable(1.0, 4.0) && F.nav.isWalkable(1.5, 0.0),
+    wallBlocked: !F.nav.isWalkable(-5.0, -2.2) && !F.nav.isWalkable(0.8, -1.6) && !F.nav.isWalkable(-1.4, 0.0) && !F.nav.isWalkable(3.4, 2.9) && !F.nav.isWalkable(7.0, -2.5) && !F.nav.isWalkable(-1.4, 6.0),
+    doorOpen: F.nav.isWalkable(-1.4, 1.1) && F.nav.isWalkable(1.4, 3.2) && F.nav.isWalkable(2.1, -1.6) && F.nav.isWalkable(-5.0, -3.7) && F.nav.isWalkable(7.0, -4.1) && F.nav.isWalkable(6.9, 3.2),
   };
 });
-check('P4-5', '室内寻路：出生点→卧室/卫生间/厨房/书房/客厅/门口 6 条路线全部可达且不穿墙，墙体与门洞网格正确', navRes.okRoutes === navRes.total && !navRes.cross && navRes.wallBlocked && navRes.doorOpen, JSON.stringify(navRes));
+check('P4-5', '室内寻路：出生点→11 个房间与门口 10 条路线全部可达且不穿墙，墙体与门洞网格正确', navRes.okRoutes === navRes.total && !navRes.cross && navRes.wallBlocked && navRes.doorOpen, JSON.stringify(navRes));
 
 // 角色被墙挡住：从卧室朝客厅（+Z）一直推摇杆，不会穿墙
 await page.evaluate(() => { const F = window.__fairy; F.avatar.setPosition(-1.5, -2.4); F.avatar.heading = 0; F.avatar.targetHeading = 0; });

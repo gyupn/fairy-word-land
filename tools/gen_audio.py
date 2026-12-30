@@ -48,6 +48,10 @@ VOICES = {
     'sister': ('en-US-AnaNeural', '-4%'),
     'baby': ('en-US-AnaNeural', '-6%'),
     'farmer': ('en-US-AndrewNeural', '-5%'),
+    'princess': ('en-US-AriaNeural', '-4%'),
+    'gardener': ('en-US-EmmaNeural', '-4%'),
+    'zookeeper': ('en-US-BrianNeural', '-4%'),
+    'lifeguard': ('en-US-GuyNeural', '-3%'),
 }
 DEFAULT_VOICE = ('en-US-JennyNeural', '-4%')
 
@@ -107,13 +111,14 @@ def build_jobs(data):
             opts.append({'a': a_rel, 'r': r_rel})
         quiz_map[word] = {'q': q_rel, 'options': opts}
     manifest = {
-        'version': 2,
+        'version': 3,
         'words': words_map,
         'wordsNormal': words_normal_map,
         'find': find_map,
         'dialogues': dlg_map,
         'letters': letters_map,
         'quiz': quiz_map,
+        'indoorWords': data.get('interiorOnly') or [],
     }
     return jobs, manifest
 

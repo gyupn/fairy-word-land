@@ -360,7 +360,7 @@ function computeBaseCamera() {
 
 /** 应用场景相机参数：俯仰/缩放范围、基础半径、默认视角 */
 function applyCameraProfile(w) {
-  const p = (w && w.cameraProfile) || { pitchMin: 0.26, pitchMax: 1.4, zoomMin: 0.55, zoomMax: 1.55, minDist: 5.0 };
+  const p = (w && w.cameraProfile) || { pitchMin: 0.26, pitchMax: 1.4, zoomMin: 0.55, zoomMax: 1.65, minDist: 5.0 };
   camProfile = p;
   camPitchMin = p.pitchMin;
   camPitchMax = p.pitchMax;
@@ -483,6 +483,8 @@ function switchScene(portal) {
     (target.scene || scene).add(avatar.root);
     applyCameraProfile(target);
     if (toInterior) {
+      // 通知 Service Worker 优先补齐室内音频缓存（首访未预缓存的室内单词/题目音频）
+      try { if (navigator.serviceWorker && navigator.serviceWorker.controller) navigator.serviceWorker.controller.postMessage({ type: 'WARM_INDOOR' }); } catch (e) { /* ignore */ }
       const sp = target.layout.spawn;
       avatar.setPosition(sp.x, sp.z);
       avatar.heading = sp.heading;
@@ -590,7 +592,7 @@ function init() {
   world.kind = 'outdoor';
   world.scene = scene;
   world.mapSpec = { type: 'outdoor' };
-  world.cameraProfile = { radius: 0, pitchMin: 0.26, pitchMax: 1.40, zoomMin: 0.55, zoomMax: 1.55, minDist: 5.0 };
+  world.cameraProfile = { radius: 0, pitchMin: 0.26, pitchMax: 1.40, zoomMin: 0.55, zoomMax: 1.65, minDist: 5.0 };
   world.portals = buildTownPortals(world);
   townWorld = world;
   nav = new NavGrid(world.bounds, world.colliders, 1.0);

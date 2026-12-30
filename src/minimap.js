@@ -1,23 +1,20 @@
 // 左上角小地图：世界俯视总览、当前位置标记、随视角旋转（类似 MOBA 小地图）
 import { CATEGORIES } from './layout.js';
 import { PATHS, WORLD_RADIUS } from './world.js';
+import { OUTDOOR_ZONES } from './zones.js';
 
 const TAU = Math.PI * 2;
 const S = 768;              // 静态地图像素尺寸（足够清晰，又省内存与绘制开销）
-// 说明：静态地图覆盖半径（室外 48 米 / 室内 7.6 米）与每米像素随场景变化，见 setWorld()
+// 说明：静态地图覆盖半径（室外 58 米 / 室内随布局变化）与每米像素随场景变化，见 setWorld()
 
-// 主要区域（与 world.js 的 CLEAR 对应，换成了更适合地图的配色）
-const ZONES = [
-  { x: 0, z: -0.6, r: 7.0, fill: '#ffeac6', stroke: '#eec98b' },          // 中央广场
-  { x: 4.6, z: 14.5, r: 3.5, fill: '#ffd9e2', stroke: '#f2aec0' },        // 野餐区
-  { x: -26, z: 21, r: 8.8, fill: '#f8e3c4', stroke: '#e2bf8c' },          // 小镇
-  { x: 27, z: 27, rx: 9.4, rz: 7.4, fill: '#ffe4a8', stroke: '#edc675' }, // 游乐场沙地
-  { x: 29, z: -23, rx: 10.0, rz: 7.6, fill: '#a9e8b6', stroke: '#77c489' }, // 运动场
-  { x: -25.5, z: -26.5, r: 5.5, fill: '#d3ecb6', stroke: '#a6cd88' },     // 露营区
-];
+// 主要区域（来自 zones.js：现有 9 个场地 + 新增 5 个场地，配色更适合地图）
+const ZONES = OUTDOOR_ZONES.filter((z) => z.mapFill).map((z) => ({ x: z.x, z: z.z, r: z.r, rx: z.rx, rz: z.rz, fill: z.mapFill, stroke: z.mapStroke }));
 
 // 地标（取世界物品自身的 emoji）
-const LANDMARKS = ['fountain', 'shop', 'slide', 'sandcastle', 'tent', 'campfire', 'goal', 'house', 'windmill', 'bus'];
+const LANDMARKS = [
+  'fountain', 'shop', 'slide', 'sandcastle', 'tent', 'campfire', 'goal', 'house', 'windmill', 'bus',
+  'castle', 'lighthouse', 'hot air balloon', 'well', 'giraffe', 'carriage',
+];
 
 const EMOJI_FONT = '"Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", "Segoe UI Symbol", sans-serif';
 
@@ -58,10 +55,10 @@ export class Minimap {
     const ms = (world && world.mapSpec) || { type: 'outdoor' };
     this.mapSpec = ms;
     this.mapType = ms.type === 'interior' ? 'interior' : 'outdoor';
-    this.half = this.mapType === 'interior' ? (ms.half || 8) : 48; // 静态地图覆盖半径（米）
+    this.half = this.mapType === 'interior' ? (ms.half || 8) : 58; // 静态地图覆盖半径（米）
     this.viewRadius = this.mapType === 'interior'
       ? (ms.viewRadius || 6.5)
-      : ((this.opts && this.opts.viewRadius) || 23); // 局部雷达半径
+      : ((this.opts && this.opts.viewRadius) || 24); // 局部雷达半径
     this.mapRadius = this.mapType === 'interior' ? (ms.mapRadius || 7.5) : WORLD_RADIUS;
     this.ppm = S / (this.half * 2); // 静态地图像素 / 米
     this._static = this.mapType === 'interior' ? this._buildStaticInterior() : this._buildStaticOutdoor();
@@ -123,7 +120,7 @@ export class Minimap {
     ctx.strokeStyle = 'rgba(150, 110, 70, 0.16)';
     ctx.lineWidth = 2;
     for (const r of ms.rooms || []) {
-      const tile = /kitchen|bathroom|entry/.test(r.id || r.name || '') || /厨房|卫生间|玄关/.test(r.name || '');
+      const tile = !!r.tile;
       if (tile) {
         ctx.strokeStyle = 'rgba(120, 150, 170, 0.22)';
         const step = 0.6 * PPM;
@@ -144,7 +141,7 @@ export class Minimap {
       const d = it.data;
       const x = X(it.baseX);
       const y = Z(it.baseZ);
-      const rr = Math.max(8, (d.collide || 0) * PPM * 0.45 + 7);
+      const rr = Math.max(5, (d.collide || 0) * PPM * 0.4 + 4);
       ctx.beginPath();
       ctx.arc(x, y, rr, 0, TAU);
       ctx.fillStyle = catColor[d.cat] || '#ffffff';
@@ -283,6 +280,11 @@ export class Minimap {
       ctx.fill();
     }
 
+    // 阳光沙滩（西外环）：沙地 + 湖水
+    ellipse(ctx, PPM, -43, 0, 10.2, 8.0, '#f6e0b3', '#e2c790', 4);
+    ellipse(ctx, PPM, -43, 0, 7.4, 5.6, '#63cdf0', '#4fb9e0', 4);
+    ellipse(ctx, PPM, -43.4, -0.6, 4.6, 3.0, 'rgba(255,255,255,0.28)', null);
+
     // 广场喷泉点缀
     ctx.beginPath();
     ctx.arc(cx + 0 * PPM, cy - 0.6 * PPM, 2.3 * PPM, 0, TAU);
@@ -299,7 +301,7 @@ export class Minimap {
     const npcs = [];
     for (const it of this.world.items) {
       const d = it.data;
-      if (d.word === 'water') continue;
+      if (d.word === 'water' || d.word === 'beach') continue;
       if (d.kind === 'npc') { npcs.push(it); continue; }
       if (LANDMARKS.includes(d.word)) { landmarks.push(it); continue; }
       const x = cx + it.baseX * PPM;

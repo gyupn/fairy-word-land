@@ -6,9 +6,10 @@ import {
   makeTree, makeTreeLow, makeCloud, makeSun, makeRainbow, makeHills, makePlane, makeGrassTuft, makeBush, makeRock,
 } from './props.js';
 import { buildPerson } from './person.js';
+import { OUTDOOR_ZONES, zoneContains } from './zones.js';
 
 // 可活动半径（世界边界）
-export const WORLD_RADIUS = 42.5;
+export const WORLD_RADIUS = 54;
 
 function makeGroundTexture() {
   const size = 1024;
@@ -87,27 +88,40 @@ export const PATHS = [
   [-15.0, -15.5, -23.0, -22.5, 2.0],
   // 农场 → 运动场
   [23.8, -10.5, 27.5, -18.2, 1.8],
+  // ============================================================ 扩展新增：四放射 + 两连接 + 外环八段
+  // 广场 → 童话城堡（北）
+  [0, -6.6, 0, -32.4, 2.4],
+  // 农场 → 果园花园（东）
+  [26.6, -0.6, 33.4, 0, 2.4],
+  // 池塘 → 阳光沙滩（西）
+  [-23.2, 3.2, -33.2, 0, 2.4],
+  // 野餐 → 动物乐园（南）
+  [4.6, 18.2, 2.4, 22.5, 2.0],
+  [2.4, 22.5, 2.4, 32.4, 2.4],
+  // 野餐 → 玩具乐园
+  [9.0, 18.0, 11.0, 23.8, 1.8],
+  // 外环连接路：城堡 ↔ 果园
+  [10.4, -43, 33.2, -33.2, 2.0],
+  [33.2, -33.2, 43, -10.4, 2.0],
+  // 果园 ↔ 动物乐园
+  [43, 10.4, 36.4, 36.4, 2.0],
+  [36.4, 36.4, 10.4, 43, 2.0],
+  // 动物乐园 ↔ 沙滩
+  [-10.4, 43, -33.2, 33.2, 2.0],
+  [-33.2, 33.2, -43, 10.4, 2.0],
+  // 沙滩 ↔ 城堡
+  [-43, -10.4, -33.2, -33.2, 2.0],
+  [-33.2, -33.2, -10.4, -43, 2.0],
 ];
 
-// 不需要撒草/小花的硬质铺装区域
-const CLEAR = [
-  { x: 0, z: -0.6, r: 7.0 },
-  { x: 4.6, z: 14.5, r: 3.5 },
-  { x: -26, z: 21, r: 8.8 },
-  { x: 27, z: 27, rx: 9.4, rz: 7.4 },
-  { x: 29, z: -23, rx: 10.0, rz: 7.6 },
-  { x: -25.5, z: -26.5, r: 5.5 },
-];
+// 不需要撒草/小花的硬质铺装区域（来自 zones.js：现有 9 个场地 + 新增 5 个场地）
+const CLEAR = OUTDOOR_ZONES.filter((z) => z.clear);
 
 function inClear(x, z) {
-  // 池塘
-  if (((x + 15) / 7.4) ** 2 + ((z - 4.6) / 5.3) ** 2 < 1) return true;
+  // 池塘（含沙岸）
+  if (((x + 15) / 7.6) ** 2 + ((z - 4.6) / 5.4) ** 2 < 1) return true;
   for (const c of CLEAR) {
-    if (c.r) {
-      if (Math.hypot(x - c.x, z - c.z) < c.r) return true;
-    } else if (((x - c.x) / c.rx) ** 2 + ((z - c.z) / c.rz) ** 2 < 1) {
-      return true;
-    }
+    if (zoneContains(c, x, z)) return true;
   }
   return false;
 }
@@ -131,7 +145,7 @@ export function buildWorld(scene) {
   const tickers = [];
   const holderRoot = group('items');
 
-  scene.fog = new THREE.Fog(0xcdeaff, 68, 200);
+  scene.fog = new THREE.Fog(0xcdeaff, 84, 232);
 
   // ---------------------------------------------------------- 灯光
   const hemi = new THREE.HemisphereLight(0xfff7e8, 0x8fc98a, 1.35);
@@ -185,7 +199,7 @@ export function buildWorld(scene) {
 
   // ---------------------------------------------------------- 地面
   const ground = new THREE.Mesh(
-    geo('groundDisc', () => new THREE.CircleGeometry(69, 88)),
+    geo('groundDisc', () => new THREE.CircleGeometry(84, 96)),
     new THREE.MeshLambertMaterial({ map: makeGroundTexture() })
   );
   ground.rotation.x = -Math.PI / 2;
@@ -250,6 +264,68 @@ export function buildWorld(scene) {
   fieldCenter.scale.set(1.9, 1.9, 1);
   fieldCenter.position.set(29, 0.036, -23);
   scene.add(fieldCenter);
+
+  // ---------------------------------------------------------- 新增 5 个场地的地面铺装
+  // 童话城堡：淡紫石砖广场
+  const castleGround = new THREE.Mesh(geo('disc'), mat(0xe9e1f5));
+  castleGround.rotation.x = -Math.PI / 2;
+  castleGround.scale.set(6.6, 6.6, 1);
+  castleGround.position.set(0, 0.02, -43);
+  scene.add(castleGround);
+  const castleRing = new THREE.Mesh(geo('plazaRing'), mat(0xd6c8ee));
+  castleRing.rotation.x = -Math.PI / 2;
+  castleRing.scale.set(6.6 / 6.4, 6.6 / 6.4, 1);
+  castleRing.position.set(0, 0.03, -43);
+  scene.add(castleRing);
+  // 果园花园：泥土 + 种植垄
+  const soil = new THREE.Mesh(geo('disc'), mat(0xdcb98a));
+  soil.rotation.x = -Math.PI / 2;
+  soil.scale.set(7.4, 6.2, 1);
+  soil.position.set(43, 0.02, 0);
+  scene.add(soil);
+  for (let i = -2; i <= 2; i++) {
+    const row = new THREE.Mesh(geo('box'), mat(0xc79f6f));
+    row.scale.set(0.34, 0.03, 8.6 - Math.abs(i) * 1.1);
+    row.position.set(43 + i * 2.2, 0.035, 0);
+    scene.add(row);
+  }
+  // 动物乐园：浅绿草地
+  const zooGround = new THREE.Mesh(geo('disc'), mat(0x8fdc86));
+  zooGround.rotation.x = -Math.PI / 2;
+  zooGround.scale.set(8.2, 7.4, 1);
+  zooGround.position.set(0, 0.02, 43);
+  scene.add(zooGround);
+  // 玩具乐园：粉色软垫
+  const toyGround = new THREE.Mesh(geo('disc'), mat(0xffd9e6));
+  toyGround.rotation.x = -Math.PI / 2;
+  toyGround.scale.set(5.6, 4.8, 1);
+  toyGround.position.set(11, 0.02, 30);
+  scene.add(toyGround);
+  const toyRing = new THREE.Mesh(geo('plazaRing'), mat(0xf7bcd4));
+  toyRing.rotation.x = -Math.PI / 2;
+  toyRing.scale.set(5.6 / 6.4, 4.8 / 6.4, 1);
+  toyRing.position.set(11, 0.03, 30);
+  scene.add(toyRing);
+  // 阳光沙滩：沙地 + 湖水（与池塘同色系，略大）
+  const beachSand = new THREE.Mesh(geo('disc'), mat(0xf6e0b3));
+  beachSand.rotation.x = -Math.PI / 2;
+  beachSand.scale.set(10.2, 8.0, 1);
+  beachSand.position.set(-43, 0.02, 0);
+  scene.add(beachSand);
+  const lakeMat = new THREE.MeshLambertMaterial({ color: 0x63cdf0, transparent: true, opacity: 0.9 });
+  const lake = new THREE.Mesh(geo('disc'), lakeMat);
+  lake.rotation.x = -Math.PI / 2;
+  lake.scale.set(7.4, 5.6, 1);
+  lake.position.set(-43, 0.045, 0);
+  scene.add(lake);
+  for (const [lx, lz, sx, sz] of [[-3.2, 1.2, 1.5, 0.24], [2.4, -1.6, 1.2, 0.2], [3.0, 1.8, 1.0, 0.18], [-1.0, -2.4, 1.3, 0.18]]) {
+    const r = new THREE.Mesh(geo('torusThin'), mat(0xc9f2ff, { opacity: 0.6 }));
+    r.rotation.x = -Math.PI / 2;
+    r.rotation.z = 0.3;
+    r.position.set(-43 + lx, 0.07, lz);
+    r.scale.set(sx, sz, 0.3);
+    scene.add(r);
+  }
 
   // 小路
   const pathMat = mat(0xf3dcae);
@@ -320,10 +396,11 @@ export function buildWorld(scene) {
   // ---------------------------------------------------------- 装饰：草簇、小花、石头、灌木
   // 按"内圈 4 块 + 中圈 8 扇区 + 外圈 8 扇区"分块合并：既减少 draw call，又让视锥剔除真正生效
   const INNER = 4;
-  const OUTER = 8;
+  const MID = 8;
+  const OUTER = 12;
   const decoRoot = group('deco');
   const innerGroups = Array.from({ length: INNER }, (_, i) => group('decoIn' + i));
-  const midGroups = Array.from({ length: OUTER }, (_, i) => group('decoMid' + i));
+  const midGroups = Array.from({ length: MID }, (_, i) => group('decoMid' + i));
   const outerGroups = Array.from({ length: OUTER }, (_, i) => group('decoOut' + i));
   const decoGroups = [...innerGroups, ...midGroups, ...outerGroups];
   decoGroups.forEach((g) => decoRoot.add(g));
@@ -332,9 +409,11 @@ export function buildWorld(scene) {
     const r = Math.hypot(x, z);
     let a = Math.atan2(z, x);
     if (a < 0) a += TAU;
-    if (r < 22) return innerGroups[Math.min(INNER - 1, Math.floor((a / TAU) * INNER))];
-    const s = Math.min(OUTER - 1, Math.floor((a / TAU) * OUTER));
-    return r < 42 ? midGroups[s] : outerGroups[s];
+    if (r < 24) return innerGroups[Math.min(INNER - 1, Math.floor((a / TAU) * INNER))];
+    const s = Math.min(MID - 1, Math.floor((a / TAU) * MID));
+    if (r < 44) return midGroups[s];
+    const so = Math.min(OUTER - 1, Math.floor((a / TAU) * OUTER));
+    return outerGroups[so];
   };
   const isBlocked = (x, z, pad = 0) => {
     for (const c of colliders) {
@@ -344,9 +423,9 @@ export function buildWorld(scene) {
   };
 
   const tuftProto = makeGrassTuft();
-  for (let i = 0; i < 400; i++) {
+  for (let i = 0; i < 500; i++) {
     const a = rng() * TAU;
-    const r = 2 + Math.sqrt(rng()) * 43;
+    const r = 2 + Math.sqrt(rng()) * (WORLD_RADIUS + 1.5);
     const x = Math.cos(a) * r;
     const z = Math.sin(a) * r;
     if (isBlocked(x, z, 0.5) || inClear(x, z) || nearPath(x, z)) continue;
@@ -358,9 +437,9 @@ export function buildWorld(scene) {
   }
   // 装饰小花点
   const dotCols = [0xffd166, 0xff9ec4, 0xffffff, 0xb39ddb];
-  for (let i = 0; i < 150; i++) {
+  for (let i = 0; i < 190; i++) {
     const a = rng() * TAU;
-    const r = 4 + Math.sqrt(rng()) * 40;
+    const r = 4 + Math.sqrt(rng()) * (WORLD_RADIUS - 2);
     const x = Math.cos(a) * r;
     const z = Math.sin(a) * r;
     if (isBlocked(x, z, 0.6) || inClear(x, z) || nearPath(x, z)) continue;
@@ -377,9 +456,9 @@ export function buildWorld(scene) {
     part(sectorFor(x, z), 'dodec', i % 2 ? 0xc2ccd6 : 0xaeb9c4, [x, sc * 0.32, z], { s: [sc * 1.35, sc, sc * 1.15], r: [rng() * 0.5, rng() * 3, rng() * 0.3] });
   }
   // 外围灌木与石头（活动范围之外）
-  for (let i = 0; i < 66; i++) {
-    const a = (i / 66) * TAU + rng() * 0.08;
-    const r = 54.2 + rng() * 2.2;
+  for (let i = 0; i < 84; i++) {
+    const a = (i / 84) * TAU + rng() * 0.08;
+    const r = WORLD_RADIUS + 11.4 + rng() * 2.2;
     const x = Math.cos(a) * r;
     const z = Math.sin(a) * r;
     const b = rng() > 0.3 ? makeBush() : makeRock();
@@ -389,9 +468,9 @@ export function buildWorld(scene) {
     sectorFor(x, z).add(b);
   }
   // 边界树环
-  for (let i = 0; i < 96; i++) {
-    const a = (i / 96) * TAU + (rng() - 0.5) * 0.06;
-    const r = 57.4 + rng() * 3.2;
+  for (let i = 0; i < 112; i++) {
+    const a = (i / 112) * TAU + (rng() - 0.5) * 0.06;
+    const r = WORLD_RADIUS + 14.6 + rng() * 3.2;
     const x = Math.cos(a) * r;
     const z = Math.sin(a) * r;
     const kinds = ['round', 'pine', 'round', 'pine', 'apple', 'blossom'];
@@ -479,7 +558,7 @@ export function buildWorld(scene) {
     }
     for (const c of clouds) {
       c.position.x += c.userData.speed * dt;
-      if (c.position.x > 105) c.position.x = -105;
+      if (c.position.x > 125) c.position.x = -125;
     }
     for (const r of rings) {
       if (r.t >= 1) { if (r.mesh.visible) r.mesh.visible = false; continue; }

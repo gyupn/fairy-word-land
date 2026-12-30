@@ -11,4 +11,6 @@ for (const d of [...ITEMS, ...INTERIOR_ITEMS]) {
     words.push({ word: d.word, zh: d.zh, cat: d.cat, tts: d.tts || d.word });
   }
 }
-process.stdout.write(JSON.stringify({ words, dialogues: DIALOGUES, quizzes: QUIZZES }));
+const outSet = new Set(ITEMS.map((d) => d.word));
+const interiorOnly = [...new Set(INTERIOR_ITEMS.map((d) => d.word))].filter((w) => !outSet.has(w));
+process.stdout.write(JSON.stringify({ words, dialogues: DIALOGUES, quizzes: QUIZZES, interiorOnly }));

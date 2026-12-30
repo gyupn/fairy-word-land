@@ -16,9 +16,12 @@ os.chdir(ROOT)
 
 sw = io.open('sw.js', encoding='utf-8').read()
 precache = json.loads(re.search(r'const PRECACHE = (\[.*?\]);', sw, re.S).group(1))
+# 室内按需音频（首访不预缓存，但必须随包上传，进入室内后按需/后台补齐）
+lazy_m = re.search(r'const LAZY = (\[.*?\]);', sw, re.S)
+lazy = json.loads(lazy_m.group(1)) if lazy_m else []
 # sw.js + 版本清单 + Cloudflare Pages 缓存头配置（如存在）一并打包
 extra = [f for f in ['sw.js', 'version.json', '_headers'] if os.path.isfile(f)]
-files = sorted(set([p[2:] if p.startswith('./') else p for p in precache] + extra))
+files = sorted(set([p[2:] if p.startswith('./') else p for p in precache] + [p[2:] if p.startswith('./') else p for p in lazy] + extra))
 missing = [f for f in files if not os.path.isfile(f)]
 if missing:
     sys.exit('缺少文件：%r' % missing[:10])

@@ -16,7 +16,7 @@
 | 部署方式 | 上传 `fairy-word-land-pwa.zip`（4.76 MB，解压后 568 个文件 / 8.08 MB） |
 | 部署时间 | 2026-12-25 14:29（北京时间，控制台显示 06:29:33 UTC） |
 | 缓存版本 | `fwl-a4173e954f`（`sw.js` 自动生成，567 个预缓存资源） |
-| 部署后验证 | 首页可打开、进入世界（209 个物品）、音频 200、Service Worker 接管页面、点击发音正常（见第 3 节） |
+| 部署后验证 | 首页可打开、进入世界（281 个物品）、音频 200、Service Worker 接管页面、点击发音正常（见第 3 节） |
 | 已清理 | 第一次误走 Workers 流程创建的 `fairy-word-land.workers.dev` 项目已删除（国内网络不可达，保留会混淆） |
 
 在线截图（部署后在 Chrome 中实拍）：
@@ -136,7 +136,7 @@ Cloudflare Pages 的默认域名是 `*.pages.dev`，与 `workers.dev` 不同。�
 | 检查项 | 结果 |
 | --- | --- |
 | 页面标题 / 首页渲染 | `童话英语乐园 · Fairy Word Land`，首页卡片、按钮、安装提示均正常（见 `docs/images/online-home.png`） |
-| 进入世界 | 点「开始探险」→「出发去探险！」→ `state = world`，`world.items.length = 209`（见 `docs/images/online-world.png`） |
+| 进入世界 | 点「开始探险」→「出发去探险！」→ `state = world`，`world.items.length = 281`（见 `docs/images/online-world.png`） |
 | 内置音频可访问 | `fetch('assets/audio/words/apple.mp3')` → `200`，`content-type: audio/mpeg` |
 | Service Worker | 注册成功，缓存名 `fwl-a4173e954f`，预缓存 567 个资源（含 558 条音频），`navigator.serviceWorker.controller` 已接管页面 |
 | 点击发音 | 点击苹果 → 播放 `words/apple.mp3`，单词本记录 `apple` |

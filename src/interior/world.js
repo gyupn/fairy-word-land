@@ -30,21 +30,23 @@ export function buildInteriorWorld(layout) {
   const b = layout.bounds;
   const thick = layout.wallThick || 0.18;
 
-  // ---------------------------------------------------------- 灯光（暖色室内光）
+  // ---------------------------------------------------------- 灯光（暖色室内光，位置由布局数据驱动）
   scene.add(new THREE.HemisphereLight(0xfff6e6, 0xb9a68e, 1.15));
   scene.add(new THREE.AmbientLight(0xfff1dd, 0.32));
-  const lamp1 = new THREE.PointLight(0xffe2b0, 0.9, 15, 1.5);
-  lamp1.position.set(-3.4, 2.3, 1.6);
-  scene.add(lamp1);
-  const lamp2 = new THREE.PointLight(0xfff0c8, 0.85, 15, 1.5);
-  lamp2.position.set(2.8, 2.3, -2.4);
-  scene.add(lamp2);
+  for (const L of layout.lights || [
+    { x: -3.4, y: 2.3, z: 1.6, color: 0xffe2b0, intensity: 0.9, dist: 15 },
+    { x: 2.8, y: 2.3, z: -2.4, color: 0xfff0c8, intensity: 0.85, dist: 15 },
+  ]) {
+    const pl = new THREE.PointLight(L.color ?? 0xffe2b0, L.intensity ?? 0.85, L.dist ?? 15, 1.5);
+    pl.position.set(L.x, L.y ?? 2.3, L.z);
+    scene.add(pl);
+  }
   const dir = new THREE.DirectionalLight(0xfff2dc, 0.5);
   dir.position.set(4, 10, 7);
   scene.add(dir);
 
   // ---------------------------------------------------------- 屋外草地 + 地板
-  const ground = new THREE.Mesh(geo('homeGround', () => new THREE.PlaneGeometry(46, 46)), mat(0x8ed269));
+  const ground = new THREE.Mesh(geo('homeGround', () => new THREE.PlaneGeometry(64, 64)), mat(0x8ed269));
   ground.rotation.x = -Math.PI / 2;
   ground.position.set(0, -0.09, 0);
   scene.add(ground);
@@ -58,7 +60,7 @@ export function buildInteriorWorld(layout) {
     const cz = (r.minZ + r.maxZ) / 2;
     part(floorRoot, 'box', r.color, [cx, -0.015, cz], { s: [w - 0.02, 0.03, d - 0.02] });
     // 地板纹理线（木地板横线 / 瓷砖网格）
-    const tile = r.id === 'kitchen' || r.id === 'bathroom' || r.id === 'entry';
+    const tile = !!r.tile;
     const lineColor = tile ? 0xc7d6dd : 0xd2a878;
     const step = tile ? 0.62 : 0.52;
     if (tile) {
@@ -101,15 +103,18 @@ export function buildInteriorWorld(layout) {
       part(wallRoot, 'box', 0xfff8ee, [x, h + 0.04, z], { s: [thick + 0.08, 0.16, len + post * 2] });
     }
   };
+  // 门框：由布局数据的门洞列表驱动（含入户门）
   const d = layout.door;
-  frame(d.x, d.z, true, d.w, 2.1);
-  frame(-4.15, -0.9, true, 1.7, 2.05);  // 卧室门洞
-  frame(3.0, 0.75, false, 1.7, 2.05);   // 卫生间门洞
+  for (const dd of layout.doors || [{ x: d.x, z: d.z, w: d.w, dir: 'h', exterior: true }]) {
+    frame(dd.x, dd.z, dd.dir !== 'v', dd.w, dd.exterior ? 2.1 : 2.05);
+  }
   // 入户门扇（打开后贴在门洞左侧的墙上，不挡路）
-  part(wallRoot, 'box', 0xd9a56b, [0.12, 1.02, 4.46], { s: [0.74, 2.04, 0.07] });
-  part(wallRoot, 'box', 0xc98f5a, [0.12, 1.55, 4.41], { s: [0.56, 0.56, 0.04] });
-  part(wallRoot, 'box', 0xc98f5a, [0.12, 0.68, 4.41], { s: [0.56, 0.6, 0.04] });
-  part(wallRoot, 'sphere', 0xffd166, [0.38, 1.02, 4.4], { s: 0.055 });
+  const leafX = d.x - d.w / 2 - 0.43;
+  const leafZ = d.z - 0.14;
+  part(wallRoot, 'box', 0xd9a56b, [leafX, 1.02, leafZ], { s: [0.74, 2.04, 0.07] });
+  part(wallRoot, 'box', 0xc98f5a, [leafX, 1.55, leafZ - 0.05], { s: [0.56, 0.56, 0.04] });
+  part(wallRoot, 'box', 0xc98f5a, [leafX, 0.68, leafZ - 0.05], { s: [0.56, 0.6, 0.04] });
+  part(wallRoot, 'sphere', 0xffd166, [leafX + 0.26, 1.02, leafZ - 0.06], { s: 0.055 });
   mergeStatic(wallRoot);
   scene.add(wallRoot);
 
@@ -180,7 +185,7 @@ export function buildInteriorWorld(layout) {
   };
 
   // ---------------------------------------------------------- 寻路网格（矩形边界 + 墙体 + 家具碰撞）
-  const nav = new NavGrid(layout.bounds, colliders, 0.5, { walls: wallRects, inflate: 0.45 });
+  const nav = new NavGrid(layout.bounds, colliders, 0.25, { walls: wallRects, inflate: 0.42 });
 
   // ---------------------------------------------------------- 每帧更新
   const tick = (t, dt) => {

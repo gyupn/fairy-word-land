@@ -371,7 +371,7 @@ const pack = await page.evaluate(() => {
     quizR: a._resolvePack({ type: 'quiz', word: 'mom', part: 'r0' }),
   };
 });
-check('内置音频包完整（单词 / 正常语速 / 题目 / 对话 / 字母 / 问答）', pack.words === 180 && pack.wordsNormal === 180 && pack.find === 180 && pack.dlg === 60 && pack.letters === 26 && pack.quiz === 20 && pack.police === 'dialogues/police-officer-3.mp3' && pack.ice === 'words/ice-cream.mp3' && pack.findIce === 'find/ice-cream.mp3' && pack.normal === 'words-normal/apple.mp3' && pack.quizQ === 'quiz/mom-q.mp3' && pack.quizR === 'quiz/mom-r1.mp3', JSON.stringify(pack));
+check('内置音频包完整（单词 / 正常语速 / 题目 / 对话 / 字母 / 问答）', pack.words === 312 && pack.wordsNormal === 312 && pack.find === 312 && pack.dlg === 72 && pack.letters === 26 && pack.quiz === 24 && pack.police === 'dialogues/police-officer-3.mp3' && pack.ice === 'words/ice-cream.mp3' && pack.findIce === 'find/ice-cream.mp3' && pack.normal === 'words-normal/apple.mp3' && pack.quizQ === 'quiz/mom-q.mp3' && pack.quizR === 'quiz/mom-r1.mp3', JSON.stringify(pack));
 
 const fb = await page.evaluate(async () => {
   const a = window.__fairy.audio;

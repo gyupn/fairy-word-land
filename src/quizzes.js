@@ -141,4 +141,32 @@ export const QUIZZES = {
       { en: 'I like the big cow.', zh: '我喜欢大奶牛。', reply: { en: 'Moo! The cow gives us milk.', zh: '哞！奶牛给我们牛奶喝。' } },
     ],
   },
+  princess: {
+    q: { en: 'Will you come to my castle party?', zh: '你愿意来我的城堡派对吗？' },
+    options: [
+      { en: 'Yes! I love parties!', zh: '愿意！我最喜欢派对啦！', reply: { en: 'Wonderful! Let us dance together.', zh: '太棒了！我们一起跳舞吧。' } },
+      { en: 'Yes, may I wear a crown?', zh: '愿意，我可以戴王冠吗？', reply: { en: 'Of course! You look like a little prince.', zh: '当然可以！你看起来像个小王子。' } },
+    ],
+  },
+  gardener: {
+    q: { en: 'Which fruit would you like to pick?', zh: '你想摘哪种水果呀？' },
+    options: [
+      { en: 'A sweet peach, please.', zh: '请给我一个甜甜的桃子。', reply: { en: 'Here you are! It is fresh and juicy.', zh: '给你！又新鲜又多汁。' } },
+      { en: 'A yellow pear, please.', zh: '请给我一个黄黄的梨。', reply: { en: 'Good choice! Pears are yummy.', zh: '好选择！梨子真好吃。' } },
+    ],
+  },
+  zookeeper: {
+    q: { en: 'Which animal do you want to see first?', zh: '你想先看哪只动物呀？' },
+    options: [
+      { en: 'The tall giraffe, please!', zh: '我想看高高的长颈鹿！', reply: { en: 'Look up! The giraffe is eating leaves.', zh: '抬头看！长颈鹿正在吃树叶呢。' } },
+      { en: 'The cute penguin, please!', zh: '我想看可爱的企鹅！', reply: { en: 'Look! The penguin is waddling.', zh: '看！小企鹅一摇一摆地走路呢。' } },
+    ],
+  },
+  lifeguard: {
+    q: { en: 'What do you want to do at the beach?', zh: '你想在沙滩上做什么呀？' },
+    options: [
+      { en: 'I want to build a sandcastle.', zh: '我想堆一个沙堡。', reply: { en: 'Great! Do not forget your spade.', zh: '太好了！别忘了带小铲子哦。' } },
+      { en: 'I want to find some shells.', zh: '我想找一些贝壳。', reply: { en: 'Lovely! Look along the sand.', zh: '真好！沿着沙滩找一找吧。' } },
+    ],
+  },
 };

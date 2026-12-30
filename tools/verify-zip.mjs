@@ -7,6 +7,7 @@ import { execFileSync } from 'node:child_process';
 import { chromium } from 'playwright-core';
 
 const ROOT = path.resolve('.');
+const EXPECT = (() => { try { const sw = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8'); return JSON.parse(sw.match(/const PRECACHE = (\[.*?\]);/s)[1]).length; } catch (e) { return 735; } })();
 const zip = path.join(ROOT, 'fairy-word-land-pwa.zip');
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fwl-verify-'));
 execFileSync('python', ['-c', `import zipfile; zipfile.ZipFile(r'${zip}').extractall(r'${dir}')`]);
@@ -47,7 +48,7 @@ for (let i = 0; i < 40; i++) {
     for (const k of keys) total += (await (await caches.open(k)).keys()).length;
     return { keys, total };
   });
-  if (cache.total >= 735) break;
+  if (cache.total >= EXPECT) break;
   await page.waitForTimeout(700);
 }
 // 点击一个物品，确认内置音频在解压目录中可用
@@ -60,7 +61,7 @@ const tap = await page.evaluate(() => {
   return { last: F.audio.lastPlayed && F.audio.lastPlayed.path, word: it.data.word };
 });
 console.log('state:', JSON.stringify(st), '| cache:', JSON.stringify(cache), '| tap:', JSON.stringify(tap), '| errors:', errs.length ? errs.slice(0, 3) : 'none');
-console.log(cache.total >= 735 && tap.last === 'words/apple.mp3' && errs.length === 0 ? 'ZIP OK' : 'ZIP CHECK FAILED');
+console.log(cache.total >= EXPECT && tap.last === 'words/apple.mp3' && errs.length === 0 ? 'ZIP OK' : 'ZIP CHECK FAILED');
 await browser.close();
 server.close();
 fs.rmSync(dir, { recursive: true, force: true });

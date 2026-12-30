@@ -50,7 +50,16 @@ function buildArtifacts() {
 
 function genSW(version, appName, cssName) {
   const audioManifest = JSON.parse(fs.readFileSync('assets/audio/manifest.json', 'utf8'));
+  const indoor = new Set(audioManifest.indoorWords || []);
   const audioFiles = new Set();
+  const lazyFiles = new Set();
+  // 室内独有词的单词 / 正常语速 / 题目音频：不随首访预缓存，进入室内时按需缓存 + 空闲后台补齐
+  for (const w of indoor) {
+    for (const k of ['words', 'wordsNormal', 'find']) {
+      const f = audioManifest[k] && audioManifest[k][w];
+      if (f && f.endsWith('.mp3')) lazyFiles.add('assets/audio/' + f);
+    }
+  }
   // 递归收集清单里所有 .mp3 路径（单词/正常语速/题目/对话/字母/问答）
   const walk = (v) => {
     if (typeof v === 'string') { if (v.endsWith('.mp3')) audioFiles.add('assets/audio/' + v); }
@@ -63,15 +72,40 @@ function genSW(version, appName, cssName) {
     'assets/icons/icon-maskable-512.png', 'assets/icons/apple-touch-icon.png',
   ];
   const core = ['index.html', `src/${cssName}`, `assets/${appName}`, 'manifest.webmanifest', 'assets/audio/manifest.json', ...icons];
-  const precache = [...core, ...audioFiles].filter((f) => fs.existsSync(f)).map((f) => './' + f);
+  const precache = [...core, ...[...audioFiles].filter((f) => !lazyFiles.has(f))].filter((f) => fs.existsSync(f)).map((f) => './' + f);
+  const lazy = [...lazyFiles].filter((f) => fs.existsSync(f)).map((f) => './' + f);
   const tpl = `/* 童话英语乐园 Service Worker（由 build.mjs 自动生成，请勿手动修改） */
 const VERSION = '__VER__';
 const PRECACHE = __PRECACHE__;
+const LAZY = __LAZY__;
+let warming = false;
+
+// 后台补齐：进入室内时优先调用；首访安装完成 6 秒后也会在空闲时慢慢补齐（失败不影响使用）
+async function warmLazy() {
+  if (warming || !LAZY.length) return;
+  warming = true;
+  try {
+    const cache = await caches.open(VERSION);
+    for (let i = 0; i < LAZY.length; i += 8) {
+      const chunk = LAZY.slice(i, i + 8);
+      await Promise.allSettled(chunk.map(async (u) => {
+        const req = new Request(u, { cache: 'reload' });
+        if (await cache.match(req)) return;
+        const res = await fetch(req);
+        if (res && res.ok) await cache.put(req, res);
+      }));
+    }
+  } catch (e) { /* ignore */ } finally { warming = false; }
+}
+
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'WARM_INDOOR') warmLazy();
+});
 
 self.addEventListener('install', (event) => {
   event.waitUntil((async () => {
     const cache = await caches.open(VERSION);
-    // 分批预缓存（cache: 'reload' 绕过 HTTP 缓存，保证拿到本次部署的最新文件）；单个资源失败不影响其余
+    // 分批预缓存首访资源（cache: 'reload' 绕过 HTTP 缓存，保证拿到本次部署的最新文件）；单个资源失败不影响其余
     for (let i = 0; i < PRECACHE.length; i += 16) {
       await Promise.allSettled(PRECACHE.slice(i, i + 16).map((u) => cache.add(new Request(u, { cache: 'reload' }))));
     }
@@ -89,6 +123,7 @@ self.addEventListener('activate', (event) => {
     for (const c of list) {
       try { c.postMessage({ type: 'SW_UPDATED', version: VERSION }); } catch (e) { /* ignore */ }
     }
+    setTimeout(() => { warmLazy(); }, 6000);
   })());
 });
 
@@ -125,7 +160,8 @@ self.addEventListener('fetch', (event) => {
       }
     }
 
-    // 带内容指纹的静态资源（app.<hash>.js / style.<hash>.css）与音频：缓存优先（URL 变即内容变，可安全长期缓存）
+    // 带内容指纹的静态资源（app.<hash>.js / style.<hash>.css）与音频：缓存优先（URL 变即内容变，可安全长期缓存）；
+    // 未缓存的室内音频首次请求时走网络并顺手写入缓存（离线时回退系统语音）
     const hit = await cache.match(req);
     if (hit) return hit;
     try {
@@ -141,8 +177,8 @@ self.addEventListener('fetch', (event) => {
   })());
 });
 `;
-  fs.writeFileSync('sw.js', tpl.replace('__VER__', version).replace('__PRECACHE__', JSON.stringify(precache)));
-  console.log(`[sw] sw.js 已生成：${precache.length} 个预缓存资源，版本 ${version}`);
+  fs.writeFileSync('sw.js', tpl.replace('__VER__', version).replace('__PRECACHE__', JSON.stringify(precache)).replace('__LAZY__', JSON.stringify(lazy)));
+  console.log(`[sw] sw.js 已生成：首访预缓存 ${precache.length} 个，室内按需 ${lazy.length} 个，版本 ${version}`);
 }
 
 const swPlugin = {

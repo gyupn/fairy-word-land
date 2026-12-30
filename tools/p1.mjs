@@ -359,7 +359,7 @@ const decoInfo = await page.evaluate(() => {
   const visible = meshes.filter((m) => frustum.intersectsObject(m)).length;
   return { count: meshes.length, radii: radii.map((r) => Math.round(r)), tris: Math.round(tris), visible, renderTris: F.renderer.info.render.triangles, calls: F.renderer.info.render.calls };
 });
-check('P1-9', '装饰按“内圈 4 + 中圈 8 + 外圈 8”分块合并，视锥剔除生效', decoInfo.count === 20 && decoInfo.radii.every((r) => r > 5 && r < 32) && decoInfo.visible < 20 && decoInfo.visible <= 14, JSON.stringify(decoInfo));
+check('P1-9', '装饰按“内圈 4 + 中圈 8 + 外圈 12”分块合并，视锥剔除生效', decoInfo.count === 24 && decoInfo.radii.every((r) => r > 5 && r < 32) && decoInfo.visible < 24 && decoInfo.visible <= 16, JSON.stringify(decoInfo));
 check('P1-10', '远景树环低模：装饰三角形数量显著降低', decoInfo.tris < 95000, `deco tris=${decoInfo.tris}, render tris=${decoInfo.renderTris}, calls=${decoInfo.calls}`);
 
 // 距离剔除：传送到对角，远处小物品隐藏；大树 / NPC 保持可见
@@ -411,7 +411,7 @@ const qzInfo = await page.evaluate(() => {
   }
   return { npcs: npcWords.length, quizCount: Object.keys(F.QUIZZES).length, missing, badAudio, answerLines: lines };
 });
-check('P1-7', '20 位人物均有一问一答（问题 + 2 选项 + 2 回应）及完整音频', qzInfo.missing.length === 0 && qzInfo.quizCount === 20 && qzInfo.badAudio.length === 0, JSON.stringify(qzInfo));
+check('P1-7', '24 位人物均有一问一答（问题 + 2 选项 + 2 回应）及完整音频', qzInfo.missing.length === 0 && qzInfo.quizCount === 24 && qzInfo.npcs === 24 && qzInfo.badAudio.length === 0, JSON.stringify(qzInfo));
 
 // ============================================================ P1-3 家长门禁 + P1-8 学习报告
 await page.click('#btnSettings');
