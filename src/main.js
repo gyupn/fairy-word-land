@@ -261,9 +261,8 @@ function buildReportData() {
 
 // ------------------------------------------------------------ 多场景：室内外切换 / 传送门 / 相机参数
 /** 物品所属场地/房间名（用于任务条提示“去 XX 找一找”） */
-function zoneNameOf(item) {
-  if (!item || !world) return '';
-  const x = item.baseX, z = item.baseZ;
+function zoneNameAt(x, z) {
+  if (!world) return '';
   if (world.kind === 'interior') {
     const r = ((world.layout && world.layout.rooms) || []).find((rm) => x >= rm.minX && x <= rm.maxX && z >= rm.minZ && z <= rm.maxZ);
     return r ? r.name : '';
@@ -277,6 +276,29 @@ function zoneNameOf(item) {
     if (d < bd) { bd = d; best = zn; }
   }
   return best && bd <= 2.5 ? best.name : '';
+}
+
+function zoneNameOf(item) {
+  if (!item || !world) return '';
+  return zoneNameAt(item.baseX, item.baseZ);
+}
+
+// 当前所在房间 / 场地小标签（节流刷新，切换场景时重置）
+let roomTagName = null;
+let roomTagAt = 0;
+function resetRoomTag() { roomTagName = null; roomTagAt = 0; }
+function updateRoomTag(x, z) {
+  // 按真实时间节流（低帧率下 dt 被截断时也能及时刷新）
+  const now = performance.now();
+  if (now - roomTagAt < 200) return;
+  roomTagAt = now;
+  const nm = zoneNameAt(x, z);
+  if (nm === roomTagName) return;
+  roomTagName = nm;
+  const el = document.getElementById('roomTag');
+  if (!el) return;
+  el.textContent = nm ? `${world && world.kind === 'interior' ? '🏠' : '📍'} ${nm}` : '';
+  el.classList.toggle('hidden', !nm);
 }
 
 /** 计算物品的拾取数据（中心、半径、命中球、顶部高度）与相机遮挡物 */
@@ -417,6 +439,7 @@ function resetToTownWorld() {
   sceneId = 'town';
   outdoorSnapshot = null;
   activePortal = null;
+  resetRoomTag();
   if (ui) ui.hidePortalPrompt();
   if (minimap) minimap.setWorld(t);
   setMinimapExpanded(false);
@@ -506,6 +529,7 @@ function switchScene(portal) {
     nav = target.nav || nav;
     camBlockers = target.blockers;
     sceneId = target.id;
+    resetRoomTag();
     if (minimap) minimap.setWorld(target);
     setMinimapExpanded(false);
     (target.scene || scene).add(avatar.root);
@@ -2294,6 +2318,9 @@ function updateWorld(dt, t) {
     }
     minimap.update(pos.x, pos.z, camYaw, avatar.heading, marks, t);
   }
+
+  // 当前房间 / 场地小标签（如「🏠 厨房」「📍 童话城堡」）
+  updateRoomTag(pos.x, pos.z);
 
   // 传送门提示（靠近门显示「进屋 / 出门」按钮）
   updatePortalPrompt();

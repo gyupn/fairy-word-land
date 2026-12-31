@@ -171,7 +171,7 @@ export class Minimap {
       ctx.font = `46px ${EMOJI_FONT}`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('🚪', X(ms.door.x), Z(ms.door.z) - 14);
+      ctx.fillText('🚪', Math.max(28, Math.min(S - 28, X(ms.door.x))), Math.max(30, Math.min(S - 28, Z(ms.door.z) - 14)));
     }
 
     return c;

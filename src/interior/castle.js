@@ -80,10 +80,9 @@ const DOORS = [
   { x: 5, z: 3.8, w: 1.6, dir: 'v' },                  // 门厅 ↔ 公主房
 ];
 
-// 灯光（7 盏暖色点光：门厅 2 / 王座厅 / 宴会厅 / 守卫室 / 藏宝室 / 公主房）
+// 灯光（6 盏暖色点光：门厅居中 1 / 王座厅 / 宴会厅 / 守卫室 / 藏宝室 / 公主房）
 const LIGHTS = [
-  { x: 0, y: 2.5, z: 2.6, color: 0xffe2b0, intensity: 0.85, dist: 26 },
-  { x: 0, y: 2.5, z: 7.0, color: 0xffe2b0, intensity: 0.8, dist: 24 },
+  { x: 0, y: 2.5, z: 4.4, color: 0xffe2b0, intensity: 0.9, dist: 34 },
   { x: 0, y: 2.5, z: -5.6, color: 0xffe8c0, intensity: 0.85, dist: 24 },
   { x: -9.5, y: 2.5, z: -4.5, color: 0xffe2b0, intensity: 0.8, dist: 24 },
   { x: -9.5, y: 2.5, z: 4.5, color: 0xffe2b0, intensity: 0.75, dist: 24 },

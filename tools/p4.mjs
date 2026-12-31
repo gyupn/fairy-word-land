@@ -135,6 +135,16 @@ const tapSofa = await page.evaluate(() => {
 });
 check('P4-3', '室内点击沙发：弹出单词卡（音标 / 中文）、播放内置音频 words/sofa.mp3、计入收集与点读统计', tapSofa.after === tapSofa.before + 1 && tapSofa.word === 'sofa' && tapSofa.zh === '沙发' && tapSofa.ipa === '/ˈsoʊfə/' && tapSofa.path === 'words/sofa.mp3' && tapSofa.learned && tapSofa.card, JSON.stringify(tapSofa));
 await shot('92-home-sofa');
+// ============================================================ 当前房间小标签（大屋 13 个房间认路辅助）
+const tag0 = await page.evaluate(() => { const el = document.getElementById('roomTag'); return { text: el.textContent, hidden: el.classList.contains('hidden') }; });
+await page.evaluate(() => { window.__fairy.avatar.setPosition(2.5, -4.4); });
+await wait(900);
+const tag1 = await page.evaluate(() => { const el = document.getElementById('roomTag'); return { text: el.textContent, hidden: el.classList.contains('hidden') }; });
+await page.evaluate(() => { const F = window.__fairy; F.avatar.setPosition(F.world.layout.spawn.x, F.world.layout.spawn.z); });
+await wait(900);
+const tag2 = await page.evaluate(() => { const el = document.getElementById('roomTag'); return { text: el.textContent, hidden: el.classList.contains('hidden') }; });
+check('P4-3b', '当前房间小标签：在餐厅显示「🏠 餐厅」，走到厨房自动变为「🏠 厨房」，回到玄关再变回',
+  !tag0.hidden && tag0.text === '🏠 餐厅' && !tag1.hidden && tag1.text === '🏠 厨房' && !tag2.hidden && tag2.text === '🏠 玄关', JSON.stringify({ tag0, tag1, tag2 }));
 
 // ============================================================ P4-4 室内听音找物（只出室内词）
 const qIn = await page.evaluate(async () => {

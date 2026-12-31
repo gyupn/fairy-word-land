@@ -144,16 +144,14 @@ const DOORS = [
   { x: 10.0, z: -5.5, w: 1.5, dir: 'v' },                 // 洗衣房 ↔ 储藏室
 ];
 
-// 室内灯光（8 盏暖色点光源：走廊 2、客厅、餐厅、主卧、儿童房、厨房、南侧）
+// 室内灯光（6 盏暖色点光源：走廊居中 1 盏 + 客厅 / 餐厅 / 主卧 / 厨房 / 南侧；点光越少移动端着色越省）
 const LIGHTS = [
-  { x: -6.5, y: 2.3, z: -0.4, color: 0xffe8c0, intensity: 0.8, dist: 26 },
-  { x: 6.5, y: 2.3, z: -0.4, color: 0xffe8c0, intensity: 0.8, dist: 26 },
-  { x: -9.5, y: 2.3, z: 3.2, color: 0xffe2b0, intensity: 0.85, dist: 26 },
-  { x: 1.0, y: 2.3, z: 3.2, color: 0xfff0c8, intensity: 0.8, dist: 24 },
-  { x: -10.5, y: 2.3, z: -5.5, color: 0xffe8c0, intensity: 0.8, dist: 26 },
-  { x: -4.0, y: 2.3, z: -5.5, color: 0xfff0c8, intensity: 0.75, dist: 24 },
-  { x: 2.5, y: 2.3, z: -5.5, color: 0xfff0c8, intensity: 0.8, dist: 24 },
-  { x: 7.0, y: 2.3, z: 7.4, color: 0xffe8c0, intensity: 0.75, dist: 24 },
+  { x: 0, y: 2.3, z: -0.4, color: 0xffe8c0, intensity: 0.9, dist: 36 },
+  { x: -9.5, y: 2.3, z: 3.2, color: 0xffe2b0, intensity: 0.85, dist: 28 },
+  { x: 1.0, y: 2.3, z: 3.2, color: 0xfff0c8, intensity: 0.8, dist: 26 },
+  { x: -10.5, y: 2.3, z: -5.5, color: 0xffe8c0, intensity: 0.85, dist: 28 },
+  { x: 2.5, y: 2.3, z: -5.5, color: 0xfff0c8, intensity: 0.85, dist: 28 },
+  { x: 7.0, y: 2.3, z: 7.4, color: 0xffe8c0, intensity: 0.8, dist: 28 },
 ];
 
 // 室内物品：13 个房间 + 走廊共 161 件（原有 150 件 + 11 件复用已有单词的新家具）
@@ -252,7 +250,7 @@ const ITEMS = [
   h('table', '桌子', '🪵', 'home', makeTable, 1.4, 3.4, { scale: 0.55, collide: 0.5, shadow: 0.9 }),
   h('chair', '椅子', '🪑', 'home', makeChair, 1.4, 2.4, { ry: 0, scale: 0.72, collide: 0.26, shadow: 0.45 }),
   h('chair', '椅子', '🪑', 'home', makeChair, 1.4, 4.4, { ry: PI, scale: 0.72, collide: 0.26, shadow: 0.45 }),
-  h('chair', '椅子', '🪑', 'home', makeChair, 2.7, 3.4, { ry: -PI / 2, scale: 0.72, collide: 0.26, shadow: 0.45 }),
+  h('chair', '椅子', '🪑', 'home', makeChair, 2.62, 3.4, { ry: -PI / 2, scale: 0.72, collide: 0.26, shadow: 0.45 }),
   h('tablecloth', '桌布', '🧺', 'home', makeTablecloth, 1.4, 3.4, { y: 0.62 }),
   h('placemat', '餐垫', '🟫', 'kitchen', makePlacemat, 1.22, 3.25, { y: 0.635 }),
   h('plate', '盘子', '🍽️', 'kitchen', makePlate, 1.22, 3.25, { y: 0.65, scale: 0.8 }),
@@ -264,7 +262,7 @@ const ITEMS = [
   h('fruit plate', '果盘', '🥝', 'kitchen', makeFruitPlate, 1.4, 3.07, { y: 0.65 }),
   h('candle', '蜡烛', '🕯️', 'home', makeCandle, 1.38, 3.77, { y: 0.65 }),
   h('sideboard', '餐边柜', '🗄️', 'furniture', makeSideboard, -2.6, 2.0, { ry: PI / 2, collide: 0.5, shadow: 0.7 }),
-  h('high chair', '宝宝餐椅', '🍼', 'furniture', makeHighChair, -2.0, 4.8, { ry: 0.5, collide: 0.4, shadow: 0.5 }),
+  h('high chair', '宝宝餐椅', '🍼', 'furniture', makeHighChair, -2.3, 4.4, { ry: 0.5, collide: 0.4, shadow: 0.5 }),
 
   // ============================================================ 卫生间（13）
   h('shower', '淋浴', '🚿', 'bathroom', makeShower, 7.25, 4.95, { collide: 0.5, shadow: 0.8 }),
@@ -313,7 +311,7 @@ const ITEMS = [
   h('key', '钥匙', '🔑', 'home', makeKey, 0.8, 9.08, { y: 0.64, ry: 0.4, scale: 0.9 }),
   h('mask', '口罩', '😷', 'home', makeMask, 1.1, 9.16, { y: 0.62, ry: -0.2 }),
   h('coat rack', '衣帽架', '🧥', 'home', makeCoatRack, -3.9, 9.0, { collide: 0.28, shadow: 0.4 }),
-  h('door', '门', '🚪', 'home', makeDoor, -0.65, 9.05, { ry: PI }),
+  h('door', '门', '🚪', 'home', makeDoor, -0.38, 9.05, { ry: PI }),
   h('shoe bench', '换鞋凳', '🥾', 'furniture', makeShoeBench, -4.0, 6.3, { collide: 0.4, shadow: 0.55 }),
   h('raincoat', '雨衣', '🌧️', 'clothing', makeRaincoat, -4.0, 6.1, { y: 1.4 }),
   h('handbag', '手提包', '👜', 'clothing', makeHandbag, -4.2, 6.35, { y: 0.48, ry: 0.3 }),
