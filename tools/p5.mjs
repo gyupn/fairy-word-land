@@ -317,19 +317,19 @@ const homeInfo = await page.evaluate(() => {
     calls: F.renderer.info.render.calls, inst,
   };
 });
-check('P5-14', '进屋：150 件物品 / 11 个房间 / 16 个门洞，相机与室内小地图参数切换',
-  homeInfo.scene === 'home' && homeInfo.items === 150 && homeInfo.rooms === 11 && homeInfo.doors === 16 && homeInfo.mapType === 'interior' && homeInfo.mapHalf === 12.6,
+check('P5-14', '进屋：161 件物品 / 13 个房间 + 走廊（14 个区域）/ 19 个门洞，相机与室内小地图参数切换',
+  homeInfo.scene === 'home' && homeInfo.items === 161 && homeInfo.rooms === 14 && homeInfo.doors === 19 && homeInfo.mapType === 'interior' && homeInfo.mapHalf === 18.4,
   JSON.stringify({ scene: homeInfo.scene, items: homeInfo.items, rooms: homeInfo.rooms, doors: homeInfo.doors, cam: homeInfo.cam, mapHalf: homeInfo.mapHalf }));
-check('P5-14b', '室内阴影合并为 InstancedMesh（1 次 draw call），室内 draw calls ≤ 130', homeInfo.inst >= 1 && homeInfo.calls <= 130, JSON.stringify({ calls: homeInfo.calls, inst: homeInfo.inst }));
-check('P5-15', '室内 11 个房间全部可从玄关出生点寻路到达', homeInfo.routes.every((r) => r.ok), JSON.stringify(homeInfo.routes));
+check('P5-14b', '室内阴影合并为 InstancedMesh（1 次 draw call），室内 draw calls ≤ 180', homeInfo.inst >= 1 && homeInfo.calls <= 180, JSON.stringify({ calls: homeInfo.calls, inst: homeInfo.inst }));
+check('P5-15', '室内 13 个房间 + 走廊全部可从玄关出生点寻路到达', homeInfo.routes.every((r) => r.ok), JSON.stringify(homeInfo.routes));
 
 // ============================================================ 室内精确拾取回归（B1/B2/B13）
 {
   // 门垫：站在门口（activePortal 为真）点门垫，应读 doormat 而不是出门
-  const r = await tapWorldPoint([1.3, 0.06, 6.05], () => {
+  const r = await tapWorldPoint([-1.6, 0.06, 8.8], () => {
     const F = window.__fairy;
-    F.avatar.setPosition(1.3, 5.45);
-    F.avatar.faceTo(1.3, 6.05);
+    F.avatar.setPosition(-1.6, 8.25);
+    F.avatar.faceTo(-1.6, 8.8);
     F.setCamView(0, 0.66);
     F.setCamZoom(1);
   });
@@ -337,33 +337,38 @@ check('P5-15', '室内 11 个房间全部可从玄关出生点寻路到达', hom
     r.activePortal && r.scene === 'home' && r.card && r.en === 'doormat' && r.lastWord === 'doormat' && r.lastPath === 'words/doormat.mp3',
     JSON.stringify(r));
   // 主卧：窗帘（左侧布帘）与窗户（中间露出部分）都能分别点中
-  const rCurtain = await tapWorldPoint([-8.45 - 0.62, 1.55, -6.4], () => {
+  const rCurtain = await tapWorldPoint([-12.0 - 0.62, 1.55, -9.32], () => {
     const F = window.__fairy;
-    F.avatar.setPosition(-8.45, -4.6);
-    F.avatar.faceTo(-8.45, -6.4);
+    F.avatar.setPosition(-12.0, -7.6);
+    F.avatar.faceTo(-12.0, -9.4);
     F.setCamView(0, 0.72);
-    F.setCamZoom(1);
+    F.setCamZoom(0.55);
   });
-  const rWindow = await tapWorldPoint([-8.45, 1.55, -6.42], null);
+  const rWindow = await tapWorldPoint([-12.0, 1.55, -9.37], null);
   check('P5-32', '主卧：点窗帘布帘读 curtain、点中间窗户读 window（贴墙叠放不再互相抢点击）',
     rCurtain.card && rCurtain.en === 'curtain' && rCurtain.lastWord === 'curtain' && rWindow.card && rWindow.en === 'window' && rWindow.lastWord === 'window',
     JSON.stringify({ curtain: rCurtain, window: rWindow }));
   // 卫生间：浴帘（左侧半开）与淋浴都能分别点中
-  const rCurt = await tapWorldPoint([6.02, 1.45, -0.48], () => {
+  const rCurt = await tapWorldPoint([6.15, 1.4, 5.47], async () => {
     const F = window.__fairy;
-    F.avatar.setPosition(6.3, 0.4);
-    F.avatar.faceTo(6.3, -0.8);
-    F.setCamView(0, 0.72);
-    F.setCamZoom(1);
+    F.avatar.setPosition(5.2, 3.4);
+    F.avatar.faceTo(6.8, 5.2);
+    F.setCamView(-Math.PI / 2, 0.72);
+    F.setCamZoom(0.75);
+    await new Promise((r) => setTimeout(r, 1200));
   });
-  const rShower = await tapWorldPoint([6.6, 1.05, -1.0], null);
+  const rShower = await tapWorldPoint([7.25, 1.05, 4.95], null);
   check('P5-33', '卫生间：点半开浴帘读 shower curtain、点淋浴主体读 shower（两者都能点中）',
     rCurt.card && rCurt.en === 'shower curtain' && rCurt.lastWord === 'shower curtain' && rShower.card && rShower.en === 'shower' && rShower.lastWord === 'shower',
     JSON.stringify({ curtain: rCurt, shower: rShower }));
   // 点屋外地面（隔着南墙）不应产生寻路目标
-  const wallClick = await page.evaluate(() => {
+  const wallClick = await page.evaluate(async () => {
     const F = window.__fairy;
-    const v = new F.THREE.Vector3(1.3, 0.05, 7.6).project(F.camera);
+    F.avatar.setPosition(-1.6, 6.6);
+    F.setCamView(Math.PI, 0.72);
+    F.setCamZoom(0.7);
+    await new Promise((r) => setTimeout(r, 1500));
+    const v = new F.THREE.Vector3(-1.6, 0.05, 10.8).project(F.camera);
     const cx = (v.x * 0.5 + 0.5) * innerWidth, cy = (-v.y * 0.5 + 0.5) * innerHeight;
     F.handleTap(cx, cy, performance.now());
     return { walk: F.walkTarget, scene: F.sceneId };
@@ -377,6 +382,7 @@ for (const [id, word, room] of [
   ['P5-16', 'stool', '主卧'], ['P5-17', 'bunk bed', '儿童房'], ['P5-18', 'kitchen island', '厨房'], ['P5-19', 'dryer', '洗衣房'],
   ['P5-20', 'robot vacuum', '客厅'], ['P5-21', 'sideboard', '餐厅'], ['P5-22', 'shower curtain', '卫生间'], ['P5-23', 'printer', '书房'],
   ['P5-24', 'shoe bench', '玄关'], ['P5-25', 'telescope', '阳台'], ['P5-26', 'dress', '衣帽间'],
+  ['P5-26b', 'vacuum cleaner', '储藏室'], ['P5-26c', 'blocks', '游戏室'],
 ]) {
   const r = await tapWord(word);
   const ok = r.ok !== false && r.card && r.en === word && r.lastWord === word && r.lastType === 'word' && r.lastPath === `words/${word.replace(/ /g, '-')}.mp3`;

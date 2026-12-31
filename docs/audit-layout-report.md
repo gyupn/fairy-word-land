@@ -11,13 +11,13 @@
 | 室外可活动半径 | 54 | 米 |
 | 室外面积 | 9161 | ㎡ |
 | 单区物品数（densityR 内） | 中央广场:11(核心6) 北侧森林:20(核心6) 农场:22(核心9) 池塘:13(核心7) 野餐草坪:21(核心10) 小镇:22(核心6) 游乐场:20(核心7) 露营区:17(核心9) 运动场:10(核心4) 童话城堡:17(核心4) 果园花园:19(核心10) 动物乐园:17(核心7) 阳光沙滩:15(核心7) 玩具乐园:14(核心9) |  |
-| 室内尺寸（温馨小屋） | 19.6×13.2 | 面积 258.72 ㎡ |
-| 室内房间数（温馨小屋） | 11 | 主卧 / 儿童房 / 厨房 / 洗衣房 / 客厅 / 餐厅 / 卫生间 / 书房 / 阳台 / 玄关 / 衣帽间 |
-| 室内物品数（温馨小屋） | 150 | 落地碰撞 62 件（65 个碰撞圆） |
-| 室内单词（温馨小屋） | 142 |  |
-| 室内物品密度（温馨小屋） | 0.58 | 件/㎡（上限 0.58） |
-| 室内碰撞件密度（温馨小屋） | 0.24 | 件/㎡（上限 0.24） |
-| 每间空地检查（温馨小屋） | 主卧:✓1.8m 儿童房:✓2m 厨房:✓2m 洗衣房:✓1m 客厅:✓2m 餐厅:✓1.6m 卫生间:✓1m 书房:✓1.2m 阳台:✓1.8m 玄关:✓1.6m 衣帽间:✓1.6m |  |
+| 室内尺寸（温馨小屋） | 28×19 | 面积 532 ㎡ |
+| 室内房间数（温馨小屋） | 14 | 主卧 / 儿童房 / 厨房 / 洗衣房 / 储藏室 / 走廊 / 客厅 / 餐厅 / 卫生间 / 书房 / 阳台 / 玄关 / 衣帽间 / 游戏室 |
+| 室内物品数（温馨小屋） | 161 | 落地碰撞 71 件（74 个碰撞圆） |
+| 室内单词（温馨小屋） | 145 |  |
+| 室内物品密度（温馨小屋） | 0.3 | 件/㎡（上限 0.58） |
+| 室内碰撞件密度（温馨小屋） | 0.13 | 件/㎡（上限 0.24） |
+| 每间空地检查（温馨小屋） | 主卧:✓2.4m 儿童房:✓2.4m 厨房:✓2.4m 洗衣房:✓1.6m 储藏室:✓1.6m 走廊:✓1.6m 客厅:✓2.6m 餐厅:✓2m 卫生间:✓1.6m 书房:✓1.8m 阳台:✓2m 玄关:✓2m 衣帽间:✓1.8m 游戏室:✓1.8m |  |
 | 室内尺寸（童话杂货铺） | 20×13 | 面积 260 ㎡ |
 | 室内房间数（童话杂货铺） | 3 | 营业厅 / 仓库 / 收银角 |
 | 室内物品数（童话杂货铺） | 48 | 落地碰撞 16 件（37 个碰撞圆） |
@@ -46,12 +46,12 @@
 | PASS | 室外 | O4 所有场地与物品可达 | 通过 |
 | PASS | 室外 | O5 主路中心线无大件阻挡（警告） | 通过 |
 | PASS | 室外 | O6 建筑门口传送门可达 | house(16.9,-0.88)✓ shop(-30.08,16.04)✓ castle(0,-42.8)✓ |
-| PASS | 室内 | I1 房间铺满外框且互不重叠[home] | 温馨小屋：11 间共 258.72㎡ |
+| PASS | 室内 | I1 房间铺满外框且互不重叠[home] | 温馨小屋：14 间共 532㎡ |
 | PASS | 室内 | I2 物品都在房间内且不压墙[home] | 温馨小屋：通过 |
 | PASS | 室内 | I3 所有房间与物品可达[home] | 温馨小屋：通过 |
-| PASS | 室内 | I4 门洞净宽 ≥1.4m 且两侧可通行[home] | 温馨小屋：16 个门洞 |
-| PASS | 室内 | I5 密度上限[home] | 温馨小屋：整屋 0.58 件/㎡，碰撞件 0.24 件/㎡ |
-| PASS | 室内 | I6 每间保留无碰撞空地[home] | 温馨小屋：主卧:✓1.8m 儿童房:✓2m 厨房:✓2m 洗衣房:✓1m 客厅:✓2m 餐厅:✓1.6m 卫生间:✓1m 书房:✓1.2m 阳台:✓1.8m 玄关:✓1.6m 衣帽间:✓1.6m |
+| PASS | 室内 | I4 门洞净宽 ≥1.4m 且两侧可通行[home] | 温馨小屋：19 个门洞 |
+| PASS | 室内 | I5 密度上限[home] | 温馨小屋：整屋 0.3 件/㎡，碰撞件 0.13 件/㎡ |
+| PASS | 室内 | I6 每间保留无碰撞空地[home] | 温馨小屋：主卧:✓2.4m 儿童房:✓2.4m 厨房:✓2.4m 洗衣房:✓1.6m 储藏室:✓1.6m 走廊:✓1.6m 客厅:✓2.6m 餐厅:✓2m 卫生间:✓1.6m 书房:✓1.8m 阳台:✓2m 玄关:✓2m 衣帽间:✓1.8m 游戏室:✓1.8m |
 | PASS | 室内 | I1 房间铺满外框且互不重叠[shop] | 童话杂货铺：3 间共 260㎡ |
 | PASS | 室内 | I2 物品都在房间内且不压墙[shop] | 童话杂货铺：通过 |
 | PASS | 室内 | I3 所有房间与物品可达[shop] | 童话杂货铺：通过 |
@@ -68,6 +68,6 @@
 | PASS | 数据 | D2 每位人物 3 条独白 + 1 组问答 | 25 位人物 |
 | PASS | 数据 | D3 音频清单齐全且文件存在 | 1240 条音频 |
 | PASS | 数据 | D4 分类合法且物品 id 唯一 | 通过 |
-| WARN | 数据 | D5 单词表情符号重复检查（警告） | 27 组：🪑 bench/chair/throne；💡 lamp/table lamp；🪵 fence/table/log/cutting board/kitchen island；📮 mailbox/postman；🧹 broom/mop/vacuum cleaner；🐷 pig/piggy bank；🐴 horse/rocking horse；🐱 cat/cat bed；⛲ fountain/well；🎈 balloon/hot air balloon；📚 book/shelf；👸 princess/queen；🤖 robot/robot vacuum；🌀 spinning top/washing machine/dryer；🛏️ bed/bunk bed/hammock；🪞 dressing table/mirror；🪟 window/curtain；🍽️ dishwasher/plate；🧴 detergent/shampoo/glue；🧺 drying rack/laundry basket/tablecloth/basket；🧼 ironing board/iron/soap；🗄️ tv stand/sideboard；🟦 carpet/bath mat；🟫 coffee table/placemat/doormat；🧽 washbasin/eraser；🧻 towel/toilet paper；📦 package/box |
+| WARN | 数据 | D5 单词表情符号重复检查（警告） | 27 组：🪑 bench/chair/throne；💡 lamp/table lamp；🪵 fence/table/log/cutting board/kitchen island；📮 mailbox/postman；🧹 broom/mop/vacuum cleaner；🐷 pig/piggy bank；🐴 horse/rocking horse；🐱 cat/cat bed；⛲ fountain/well；🎈 balloon/hot air balloon；📚 book/shelf；👸 princess/queen；🤖 robot/robot vacuum；🌀 spinning top/washing machine/dryer；🛏️ bed/bunk bed/hammock；🪞 dressing table/mirror；🪟 window/curtain；🍽️ dishwasher/plate；🧴 detergent/shampoo/glue；🧺 drying rack/laundry basket/basket/tablecloth；🧼 ironing board/iron/soap；📦 package/box；🗄️ tv stand/sideboard；🟦 carpet/bath mat；🟫 coffee table/placemat/doormat；🧽 washbasin/eraser；🧻 towel/toilet paper |
 
 共 29 项：通过 28，失败 0，警告 1

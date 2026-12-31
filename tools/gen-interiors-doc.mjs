@@ -38,7 +38,7 @@ const newWords = [...data.indoorByScene.shop, ...data.indoorByScene.castle];
 const wordInfo = new Map();
 for (const d of [...ITEMS, ...INTERIOR_ITEMS]) if (!wordInfo.has(d.word)) wordInfo.set(d.word, d);
 
-let md = `# 室内探索扩展说明（v3.1：可进入的商店与城堡 · 扩容版）
+let md = `# 室内探索扩展说明（v3.2：可进入的商店与城堡 · 扩容版）
 
 > 本文档由 \`node tools/gen-interiors-doc.mjs\` 根据源码数据自动生成，数字与代码保持一致。
 
@@ -47,14 +47,15 @@ let md = `# 室内探索扩展说明（v3.1：可进入的商店与城堡 · 扩
 | 指标 | 数值 |
 |---|---|
 | 可进入室内场景 | **3**（温馨小屋 / 童话杂货铺 / 童话城堡） |
-| 室内区域总数 | **20**（小屋 11 + 商店 3 + 城堡 6） |
-| 室内物品总数 | **${INTERIOR_ITEMS.length}**（小屋 150 + 商店 ${SHOP.items.length} + 城堡 ${CASTLE.items.length}） |
+| 室内区域总数 | **${INTERIORS.home.rooms.length + SHOP.rooms.length + CASTLE.rooms.length}**（小屋 13 个房间 + 走廊 + 商店 3 + 城堡 6） |
+| 室内物品总数 | **${INTERIOR_ITEMS.length}**（小屋 ${INTERIORS.home.items.length} + 商店 ${SHOP.items.length} + 城堡 ${CASTLE.items.length}） |
 | 全站单词 | **${totalWords}**（其中室内独有词 ${indoorOnly}） |
 | 本次新增单词 | **${newWords.length}**（商店 ${data.indoorByScene.shop.length} + 城堡 ${data.indoorByScene.castle.length}） |
 | 离线音频 | **${audioN} 条**（约 15.01 MB；本次新增 11 条：收银员 cashier 单词 3 条 + 对话 3 条 + 问答 5 条） |
 | SW 首访预缓存 | **${preN} 项**（核心 + 室外音频，不变） |
 | 室内按需音频（LAZY） | **${lazyN} 条**，按场景分桶：小屋 ${byScene.home.length} / 商店 ${byScene.shop.length} / 城堡 ${byScene.castle.length} |
 | 新词音频生成 | 每个新词 3 条（慢速 / 正常语速 / Find the …）；人物（收银员）另加 3 条独白 + 5 条问答 |
+| 温馨小屋（v3.2 扩容） | 28×19m（532㎡）、13 个房间 + 东西向主走廊（2.2m 宽）、19 个门洞、161 件物品、密度 0.30 件/㎡（原 0.58）；新增储藏室 / 游戏室，11 件新家具复用已有单词（无新增音频） |
 
 ### 传送门（室外建筑门口）
 

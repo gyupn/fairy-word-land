@@ -1,6 +1,6 @@
 # 地图扩展说明（v2：室外 5 个新场地 + 室内 11 个房间）
 
-> 本文档由 `node tools/gen-expansion-doc.mjs` 根据源码数据自动生成，数字与代码保持一致。
+> 本文档由 `node tools/gen-expansion-doc.mjs` 为 v2 历史快照（当时小屋 19.6×13.2m / 11 房间 / 150 件物品）；小屋在 v3.2 已扩容为 28×19m / 13 个房间 + 走廊 / 161 件物品，最新规模见 README 与 docs/INTERIORS.md；室外部分按源码生成。
 
 ## 一、前后对比
 
@@ -17,8 +17,8 @@
 | 室内落地碰撞家具 | 32（0.28 件/㎡） | **62（0.24 件/㎡）** | 密度 −15% |
 | 室内单词 | 72（56 个室内独有） | **142** | +70 |
 | 全站单词 | 180 | **312** | +132（室外 49 + 人物 4 + 室内 79） |
-| 离线音频 | 726 条 / 约 8.9 MB | **1240 条 / 约 14.05 MB** | +428 条 |
-| SW 首访预缓存 | 735 项 | **769 项**（核心 + 室外音频；室内 405 条首次进屋时按需/后台补齐） | 未进屋不下载室内音频 |
+| 离线音频 | 726 条 / 约 8.9 MB | **1154 条 / 约 14.05 MB** | +428 条 |
+| SW 首访预缓存 | 735 项 | **758 项**（核心 + 室外音频；室内 405 条首次进屋时按需/后台补齐） | 未进屋不下载室内音频 |
 
 ## 二、室外扩展（半径 42.5 → 54 m）
 
@@ -42,17 +42,20 @@
 
 | 房间 | 范围 x / z | 面积 | 物品 | 新增单词 |
 |---|---|---|---|---|
-| 主卧 | -9.8~-5.0 / -6.6~-1.6 | 24.0㎡ | 14 | dressing table（梳妆台）、stool（凳子）、pajamas（睡衣）、curtain（窗帘）、hanger（衣架）（5） |
-| 儿童房（新） | -5.0~1.0 / -6.6~-1.6 | 30.0㎡ | 13 | bunk bed（上下铺）、piggy bank（存钱罐）、night light（小夜灯）、toy box（玩具箱）、rocking horse（摇摇马）、easel（画架）（6） |
-| 厨房 | 1.0~7.0 / -6.6~-1.6 | 30.0㎡ | 22 | dishwasher（洗碗机）、cutting board（菜板）、apron（围裙）、kitchen island（中岛台）、rice cooker（电饭煲）、blender（榨汁机）、oven（烤箱）、toaster（烤面包机）、ladle（汤勺）（9） |
-| 洗衣房（新） | 7.0~9.8 / -6.6~-1.6 | 14.0㎡ | 9 | dryer（烘干机）、detergent（洗衣液）、mop（拖把）、drying rack（晾衣架）、ironing board（熨衣板）、iron（熨斗）、laundry basket（洗衣篮）、vacuum cleaner（吸尘器）（8） |
-| 客厅 | -9.8~-1.4 / -1.6~3.2 | 40.3㎡ | 17 | vase（花瓶）、speaker（音箱）、cushion（抱枕）、floor lamp（落地灯）、robot vacuum（扫地机器人）、fish tank（鱼缸）、photo frame（相框）（7） |
-| 餐厅 | -1.4~3.4 / -1.6~3.2 | 23.0㎡ | 16 | tablecloth（桌布）、placemat（餐垫）、fruit plate（果盘）、candle（蜡烛）、sideboard（餐边柜）、high chair（宝宝餐椅）（6） |
-| 卫生间 | 3.4~9.8 / -1.6~1.0 | 16.6㎡ | 13 | shower（淋浴）、bath mat（浴垫）、shower curtain（浴帘）（3） |
-| 书房 | 3.4~9.8 / 1.0~3.2 | 14.1㎡ | 12 | printer（打印机）、notebook（笔记本）、pen（钢笔）、pencil（铅笔）、eraser（橡皮）、ruler（尺子）、scissors（剪刀）、glue（胶水）、stapler（订书机）（9） |
-| 阳台（新） | -9.8~-1.4 / 3.2~6.6 | 28.6㎡ | 10 | telescope（望远镜）、flower stand（花架）、rocking chair（摇椅）、cat bed（猫窝）、hammock（吊床）、wind chime（风铃）、birdcage（鸟笼）（7） |
-| 玄关 | -1.4~3.4 / 3.2~6.6 | 16.3㎡ | 10 | mask（口罩）、shoe bench（换鞋凳）、raincoat（雨衣）、handbag（手提包）、package（快递盒）（5） |
-| 衣帽间（新） | 3.4~9.8 / 3.2~6.6 | 21.8㎡ | 14 | clothes（衣服）、gloves（手套）、socks（袜子）、dress（连衣裙）、shirt（衬衫）、coat（外套）、pants（裤子）、scarf（围巾）、bathrobe（浴袍）、comb（梳子）、hair dryer（吹风机）、scale（体重秤）、suitcase（行李箱）、jewelry box（首饰盒）（14） |
+| 主卧 | -14.0~-7.0 / -9.5~-1.5 | 56.0㎡ | 14 | dressing table（梳妆台）、stool（凳子）、pajamas（睡衣）、curtain（窗帘）、hanger（衣架）（5） |
+| 儿童房（新） | -7.0~-1.0 / -9.5~-1.5 | 48.0㎡ | 11 | bunk bed（上下铺）、piggy bank（存钱罐）、night light（小夜灯）、easel（画架）（4） |
+| 厨房 | -1.0~6.0 / -9.5~-1.5 | 56.0㎡ | 22 | dishwasher（洗碗机）、cutting board（菜板）、apron（围裙）、kitchen island（中岛台）、rice cooker（电饭煲）、blender（榨汁机）、oven（烤箱）、toaster（烤面包机）、ladle（汤勺）（9） |
+| 洗衣房（新） | 6.0~10.0 / -9.5~-1.5 | 32.0㎡ | 8 | dryer（烘干机）、detergent（洗衣液）、mop（拖把）、drying rack（晾衣架）、ironing board（熨衣板）、iron（熨斗）、laundry basket（洗衣篮）（7） |
+| 储藏室 | 10.0~14.0 / -9.5~-1.5 | 32.0㎡ | 6 | package（快递盒）、suitcase（行李箱）、vacuum cleaner（吸尘器）（3） |
+| 走廊 | -14.0~14.0 / -1.5~0.7 | 61.6㎡ | 0 | （0） |
+| 客厅 | -14.0~-3.0 / 0.7~5.7 | 55.0㎡ | 17 | vase（花瓶）、speaker（音箱）、cushion（抱枕）、floor lamp（落地灯）、robot vacuum（扫地机器人）、fish tank（鱼缸）、photo frame（相框）（7） |
+| 餐厅 | -3.0~3.0 / 0.7~5.7 | 30.0㎡ | 16 | tablecloth（桌布）、placemat（餐垫）、fruit plate（果盘）、candle（蜡烛）、sideboard（餐边柜）、high chair（宝宝餐椅）（6） |
+| 卫生间 | 3.0~8.0 / 0.7~5.7 | 25.0㎡ | 13 | shower（淋浴）、bath mat（浴垫）、shower curtain（浴帘）（3） |
+| 书房 | 8.0~14.0 / 0.7~5.7 | 30.0㎡ | 12 | printer（打印机）、notebook（笔记本）、pen（钢笔）、pencil（铅笔）、eraser（橡皮）、ruler（尺子）、scissors（剪刀）、glue（胶水）、stapler（订书机）（9） |
+| 阳台（新） | -14.0~-5.0 / 5.7~9.5 | 34.2㎡ | 10 | telescope（望远镜）、flower stand（花架）、rocking chair（摇椅）、cat bed（猫窝）、hammock（吊床）、wind chime（风铃）、birdcage（鸟笼）（7） |
+| 玄关 | -5.0~2.0 / 5.7~9.5 | 26.6㎡ | 10 | mask（口罩）、shoe bench（换鞋凳）、raincoat（雨衣）、handbag（手提包）、package（快递盒）（5） |
+| 衣帽间（新） | 2.0~8.0 / 5.7~9.5 | 22.8㎡ | 14 | clothes（衣服）、gloves（手套）、socks（袜子）、dress（连衣裙）、shirt（衬衫）、coat（外套）、pants（裤子）、scarf（围巾）、bathrobe（浴袍）、comb（梳子）、hair dryer（吹风机）、scale（体重秤）、suitcase（行李箱）、jewelry box（首饰盒）（14） |
+| 游戏室 | 8.0~14.0 / 5.7~9.5 | 22.8㎡ | 8 | cushion（抱枕）、toy box（玩具箱）、rocking horse（摇摇马）（3） |
 
 ## 四、避免拥挤、改善分布的规则（已写入 `tools/audit-layout.mjs`）
 
@@ -135,8 +138,8 @@
 | 59 | bunk bed | 上下铺 | /ˈbʌŋk bed/ | 卧室 | 儿童房 |
 | 60 | piggy bank | 存钱罐 | /ˈpɪɡi bæŋk/ | 玩具 | 儿童房 |
 | 61 | night light | 小夜灯 | /ˈnaɪt laɪt/ | 卧室 | 儿童房 |
-| 62 | toy box | 玩具箱 | /ˈtɔɪ bɑːks/ | 玩具 | 儿童房 |
-| 63 | rocking horse | 摇摇马 | /ˈrɑːkɪŋ hɔːrs/ | 玩具 | 儿童房 |
+| 62 | toy box | 玩具箱 | /ˈtɔɪ bɑːks/ | 玩具 | 游戏室 |
+| 63 | rocking horse | 摇摇马 | /ˈrɑːkɪŋ hɔːrs/ | 玩具 | 游戏室 |
 | 64 | easel | 画架 | /ˈiːzəl/ | 玩具 | 儿童房 |
 | 65 | dishwasher | 洗碗机 | /ˈdɪʃwɑːʃər/ | 家电 | 厨房 |
 | 66 | cutting board | 菜板 | /ˈkʌtɪŋ bɔːrd/ | 厨房 | 厨房 |
@@ -154,10 +157,10 @@
 | 78 | ironing board | 熨衣板 | /ˈaɪərnɪŋ bɔːrd/ | 家与家具 | 洗衣房 |
 | 79 | iron | 熨斗 | /ˈaɪərn/ | 家与家具 | 洗衣房 |
 | 80 | laundry basket | 洗衣篮 | /ˈlɔːndri ˈbæskɪt/ | 家与家具 | 洗衣房 |
-| 81 | vacuum cleaner | 吸尘器 | /ˈvækjuːm ˈkliːnər/ | 家与家具 | 洗衣房 |
+| 81 | vacuum cleaner | 吸尘器 | /ˈvækjuːm ˈkliːnər/ | 家与家具 | 储藏室 |
 | 82 | vase | 花瓶 | /veɪs/ | 家与家具 | 客厅 |
 | 83 | speaker | 音箱 | /ˈspiːkər/ | 家电 | 客厅 |
-| 84 | cushion | 抱枕 | /ˈkʊʃən/ | 家具 | 客厅 |
+| 84 | cushion | 抱枕 | /ˈkʊʃən/ | 家具 | 客厅 / 游戏室 |
 | 85 | floor lamp | 落地灯 | /ˈflɔːr læmp/ | 家具 | 客厅 |
 | 86 | robot vacuum | 扫地机器人 | /ˈroʊbɑːt ˈvækjuːm/ | 家电 | 客厅 |
 | 87 | fish tank | 鱼缸 | /ˈfɪʃ tæŋk/ | 家与家具 | 客厅 |
@@ -184,7 +187,7 @@
 | 108 | shoe bench | 换鞋凳 | /ˈʃuː bentʃ/ | 家具 | 玄关 |
 | 109 | raincoat | 雨衣 | /ˈreɪnkoʊt/ | 衣服 | 玄关 |
 | 110 | handbag | 手提包 | /ˈhændbæɡ/ | 衣服 | 玄关 |
-| 111 | package | 快递盒 | /ˈpækɪdʒ/ | 家与家具 | 玄关 |
+| 111 | package | 快递盒 | /ˈpækɪdʒ/ | 家与家具 | 储藏室 / 玄关 |
 | 112 | telescope | 望远镜 | /ˈtelɪskoʊp/ | 玩具 | 阳台 |
 | 113 | flower stand | 花架 | /ˈflaʊər stænd/ | 家与家具 | 阳台 |
 | 114 | rocking chair | 摇椅 | /ˈrɑːkɪŋ tʃer/ | 家具 | 阳台 |
@@ -204,13 +207,13 @@
 | 128 | comb | 梳子 | /koʊm/ | 卫浴 | 衣帽间 |
 | 129 | hair dryer | 吹风机 | /ˈher draɪər/ | 家电 | 衣帽间 |
 | 130 | scale | 体重秤 | /skeɪl/ | 卫浴 | 衣帽间 |
-| 131 | suitcase | 行李箱 | /ˈsuːtkeɪs/ | 家与家具 | 衣帽间 |
+| 131 | suitcase | 行李箱 | /ˈsuːtkeɪs/ | 家与家具 | 储藏室 / 衣帽间 |
 | 132 | jewelry box | 首饰盒 | /ˈdʒuːəlri bɑːks/ | 衣服 | 衣帽间 |
 
 ## 六、音频与 Service Worker 分桶
 
-- 新增音频 428 条：单词 132×3（慢速 / 正常语速 / Find the…）+ 新人物对话 12 条 + 新问答 4 组×5 条 = 428 条；总音频 1240 条、约 14.05 MB。
-- `assets/audio/manifest.json` 增加 `indoorWords`（135 个室内独有词）。`build.mjs` 生成 `sw.js` 时把音频分为 `PRECACHE`（核心 20 项 + 室外音频 749 条 = 769 项，首访安装）与 `LAZY`（室内 135 词×3 = 405 条）。
+- 新增音频 428 条：单词 132×3（慢速 / 正常语速 / Find the…）+ 新人物对话 12 条 + 新问答 4 组×5 条 = 428 条；总音频 1154 条、约 14.05 MB（v2 时）。
+- `assets/audio/manifest.json` 增加 `indoorWords`（135 个室内独有词）。`build.mjs` 生成 `sw.js` 时把音频分为 `PRECACHE`（核心 9 项 + 室外音频 749 条 = 758 项，首访安装）与 `LAZY`（室内 135 词×3 = 405 条）。
 - 室内音频：首次请求时缓存优先、未命中走网络并写入缓存；**只在页面进入室内时**向 SW 发 `WARM_INDOOR` 后台补齐（首访未进屋不下载室内音频，首访体积保持约 9.5MB）。离线且未缓存时仍走“内置音频包 → 原生 TTS → Web Speech”三级回退。
 - 打包脚本 `tools/pack.py` 同时打包 `PRECACHE` 与 `LAZY`（共 1169 个文件、1154 条音频、约 11.8 MB），直接上传 zip 也能离线播放室内音频。
 

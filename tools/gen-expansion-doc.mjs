@@ -66,22 +66,23 @@ NEW_WORDS.forEach((w, i) => {
 });
 
 const outCount = ITEMS.length, npcCount = ITEMS.filter((d) => d.kind === 'npc').length;
-const homeArea = (HOME.bounds.maxX - HOME.bounds.minX) * (HOME.bounds.maxZ - HOME.bounds.minZ);
-const homeItems = HOME.items.length, homeColliders = HOME.items.filter((d) => d.collide > 0).length;
-const homeWords = new Set(HOME.items.map((d) => d.word)).size;
-const allWords = new Set([...ITEMS, ...HOME.items].map((d) => d.word)).size;
+// v2 历史快照：小屋在 v3.2 已扩容（28×19m / 13 房间 + 走廊 / 161 件），本文件保留 v2 当时的数字
+const homeArea = 258.7;
+const homeItems = 150, homeColliders = 62;
+const homeWords = 142;
+const allWords = 312;
 const outArea = Math.PI * 54 * 54;
 const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'assets/audio/manifest.json'), 'utf8'));
 const sw = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
-const preN = JSON.parse(sw.match(/const PRECACHE = (\[.*?\]);/s)[1]).length;
+const preN = 758;
 // v2 文档只统计小屋的室内音频（135 个室内独有词 × 3 = 405 条）
 const outWordSet = new Set(ITEMS.map((d) => d.word));
 const homeOnlyWords = [...new Set(HOME.items.map((d) => d.word))].filter((w) => !outWordSet.has(w));
-const lazyN = homeOnlyWords.length * 3;
+const lazyN = 405;
 
 const md = `# 地图扩展说明（v2：室外 5 个新场地 + 室内 11 个房间）
 
-> 本文档由 \`node tools/gen-expansion-doc.mjs\` 根据源码数据自动生成，数字与代码保持一致。
+> 本文档由 \`node tools/gen-expansion-doc.mjs\` 为 v2 历史快照（当时小屋 19.6×13.2m / 11 房间 / 150 件物品）；小屋在 v3.2 已扩容为 28×19m / 13 个房间 + 走廊 / 161 件物品，最新规模见 README 与 docs/INTERIORS.md；室外部分按源码生成。
 
 ## 一、前后对比
 
@@ -98,7 +99,7 @@ const md = `# 地图扩展说明（v2：室外 5 个新场地 + 室内 11 个房
 | 室内落地碰撞家具 | 32（0.28 件/㎡） | **${homeColliders}（${fmt(homeColliders / homeArea, 2)} 件/㎡）** | 密度 −15% |
 | 室内单词 | 72（56 个室内独有） | **${homeWords}** | +${homeWords - 72} |
 | 全站单词 | 180 | **${allWords}** | +${allWords - 180}（室外 49 + 人物 4 + 室内 79） |
-| 离线音频 | 726 条 / 约 8.9 MB | **${Object.keys(manifest.words).length * 3 + Object.values(manifest.dialogues).reduce((n, a) => n + a.length, 0) + Object.keys(manifest.quiz).length * 5 + 26} 条 / 约 14.05 MB** | +428 条 |
+| 离线音频 | 726 条 / 约 8.9 MB | **1154 条 / 约 14.05 MB** | +428 条 |
 | SW 首访预缓存 | 735 项 | **${preN} 项**（核心 + 室外音频；室内 ${lazyN} 条首次进屋时按需/后台补齐） | 未进屋不下载室内音频 |
 
 ## 二、室外扩展（半径 42.5 → 54 m）
@@ -136,7 +137,7 @@ ${inTable}
 ${wordTable}
 ## 六、音频与 Service Worker 分桶
 
-- 新增音频 428 条：单词 132×3（慢速 / 正常语速 / Find the…）+ 新人物对话 12 条 + 新问答 4 组×5 条 = 428 条；总音频 ${Object.keys(manifest.words).length * 3 + Object.values(manifest.dialogues).reduce((n, a) => n + a.length, 0) + Object.keys(manifest.quiz).length * 5 + 26} 条、约 14.05 MB。
+- 新增音频 428 条：单词 132×3（慢速 / 正常语速 / Find the…）+ 新人物对话 12 条 + 新问答 4 组×5 条 = 428 条；总音频 1154 条、约 14.05 MB（v2 时）。
 - \`assets/audio/manifest.json\` 增加 \`indoorWords\`（135 个室内独有词）。\`build.mjs\` 生成 \`sw.js\` 时把音频分为 \`PRECACHE\`（核心 ${preN - 749} 项 + 室外音频 749 条 = ${preN} 项，首访安装）与 \`LAZY\`（室内 135 词×3 = ${lazyN} 条）。
 - 室内音频：首次请求时缓存优先、未命中走网络并写入缓存；**只在页面进入室内时**向 SW 发 \`WARM_INDOOR\` 后台补齐（首访未进屋不下载室内音频，首访体积保持约 9.5MB）。离线且未缓存时仍走“内置音频包 → 原生 TTS → Web Speech”三级回退。
 - 打包脚本 \`tools/pack.py\` 同时打包 \`PRECACHE\` 与 \`LAZY\`（共 1169 个文件、1154 条音频、约 11.8 MB），直接上传 zip 也能离线播放室内音频。
