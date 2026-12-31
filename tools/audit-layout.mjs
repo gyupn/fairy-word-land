@@ -332,7 +332,7 @@ metrics.push(['室内新词（相对室外）', [...interiorWords].filter((w) =>
 }
 // D2 人物对话 / 问答
 {
-  const npcs = ITEMS.filter((d) => d.kind === 'npc').map((d) => d.word);
+  const npcs = [...ITEMS, ...INTERIOR_ITEMS].filter((d) => d.kind === 'npc').map((d) => d.word);
   const bad = [];
   for (const w of npcs) {
     if (!DIALOGUES[w] || DIALOGUES[w].length < 3) bad.push(`${w} 独白不足 3 条`);
@@ -355,7 +355,7 @@ metrics.push(['室内新词（相对室外）', [...interiorWords].filter((w) =>
       if (!m.wordsNormal || !has(m.wordsNormal[w])) miss('wordsNormal', w);
       if (!m.find || !has(m.find[w])) miss('find', w);
     }
-    for (const w of ITEMS.filter((d) => d.kind === 'npc').map((d) => d.word)) {
+    for (const w of [...ITEMS, ...INTERIOR_ITEMS].filter((d) => d.kind === 'npc').map((d) => d.word)) {
       const arr = m.dialogues && m.dialogues[w];
       if (!arr || arr.length < 3) bad.push(`dialogues ${w} 不足 3 条`);
       else for (const p of arr) if (!has(p)) bad.push(`对话音频缺失 ${p}`);

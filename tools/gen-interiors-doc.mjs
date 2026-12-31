@@ -38,7 +38,7 @@ const newWords = [...data.indoorByScene.shop, ...data.indoorByScene.castle];
 const wordInfo = new Map();
 for (const d of [...ITEMS, ...INTERIOR_ITEMS]) if (!wordInfo.has(d.word)) wordInfo.set(d.word, d);
 
-let md = `# 室内探索扩展说明（v3：可进入的商店与城堡）
+let md = `# 室内探索扩展说明（v3.1：可进入的商店与城堡 · 扩容版）
 
 > 本文档由 \`node tools/gen-interiors-doc.mjs\` 根据源码数据自动生成，数字与代码保持一致。
 
@@ -51,10 +51,10 @@ let md = `# 室内探索扩展说明（v3：可进入的商店与城堡）
 | 室内物品总数 | **${INTERIOR_ITEMS.length}**（小屋 150 + 商店 ${SHOP.items.length} + 城堡 ${CASTLE.items.length}） |
 | 全站单词 | **${totalWords}**（其中室内独有词 ${indoorOnly}） |
 | 本次新增单词 | **${newWords.length}**（商店 ${data.indoorByScene.shop.length} + 城堡 ${data.indoorByScene.castle.length}） |
-| 离线音频 | **${audioN} 条**（约 14.84 MB；新增 ${newWords.length * 3} 条） |
+| 离线音频 | **${audioN} 条**（约 15.01 MB；本次新增 11 条：收银员 cashier 单词 3 条 + 对话 3 条 + 问答 5 条） |
 | SW 首访预缓存 | **${preN} 项**（核心 + 室外音频，不变） |
 | 室内按需音频（LAZY） | **${lazyN} 条**，按场景分桶：小屋 ${byScene.home.length} / 商店 ${byScene.shop.length} / 城堡 ${byScene.castle.length} |
-| 新词音频生成 | 每个新词 3 条（慢速 / 正常语速 / Find the …） |
+| 新词音频生成 | 每个新词 3 条（慢速 / 正常语速 / Find the …）；人物（收银员）另加 3 条独白 + 5 条问答 |
 
 ### 传送门（室外建筑门口）
 
@@ -98,8 +98,8 @@ function sceneSection(L, title, desc, newList) {
   return s;
 }
 
-md += sceneSection(SHOP, '二、商店：童话杂货铺', '对应室外小镇的商店（`shop`），南门进出；3 个区域：营业厅、仓库、收银角。', data.indoorByScene.shop);
-md += sceneSection(CASTLE, '三、城堡：童话城堡一层', '对应室外童话城堡（`castle`），南门进入门厅；6 个房间：门厅、王座厅、宴会厅、守卫室、藏宝室、公主房。', data.indoorByScene.castle);
+md += sceneSection(SHOP, '二、商店：童话杂货铺', '对应室外小镇的商店（`shop`），南门进出；3 个区域：营业厅、仓库、收银角。商品全部整齐摆放在 3 层货架上（y = 0.48 / 1.11 / 1.74），收银角柜台后有收银员（cashier，可点读、双击对话 / 问答）。', data.indoorByScene.shop);
+md += sceneSection(CASTLE, '三、城堡：童话城堡一层', '对应室外童话城堡（`castle`），南门进入门厅；6 个房间：门厅、王座厅、宴会厅、守卫室、藏宝室、公主房（28×18m，504㎡，密度 0.13 件/㎡）。', data.indoorByScene.castle);
 
 md += `## 四、新增单词表（${newWords.length} 个）\n\n`;
 md += `| # | 单词 | 中文 | 音标 | 分类 | 场景 |\n|---|---|---|---|---|---|\n`;
@@ -110,13 +110,13 @@ newWords.forEach((w, i) => {
 });
 
 md += `\n## 五、音频与缓存\n\n`;
-md += `- 全站音频 **${audioN} 条**（337 词 × 3 + 72 条对话 + 26 个字母 + 24 组问答 × 5），约 14.84 MB；新增 ${newWords.length * 3} 条（${newWords.length} 个新词 × 慢速 / 正常 / Find the …）。\n`;
+md += `- 全站音频 **${audioN} 条**（${totalWords} 词 × 3 + ${Object.keys(manifest.dialogues).length} 条对话 + 26 个字母 + ${Object.keys(manifest.quiz).length} 组问答 × 5），约 15.01 MB；本次新增 11 条（cashier 单词 3 + 对话 3 + 问答 5）。\n`;
 md += `- \`assets/audio/manifest.json\` 升级为 **v${manifest.version}**：新增 \`indoorByScene\`（home ${manifest.indoorByScene.home.length} / shop ${manifest.indoorByScene.shop.length} / castle ${manifest.indoorByScene.castle.length}），\`indoorWords\` 共 ${manifest.indoorWords.length} 个。\n`;
 md += `- \`sw.js\`：\`PRECACHE\` ${preN} 项（不变）、\`LAZY\` ${lazyN} 条、\`LAZY_BY_SCENE\`（home ${byScene.home.length} / shop ${byScene.shop.length} / castle ${byScene.castle.length}）。进入某室内时页面发送 \`WARM_INDOOR { scene }\`，SW 只补齐该场景的音频（未进入不下载）。\n`;
-md += `- 部署包：\`npm run pack\` → 1244 个文件 / 12.30 MB（含全部 LAZY 音频）。\n\n`;
+md += `- 部署包：\`npm run pack\` → 1255 个文件 / 12.44 MB（含全部 LAZY 音频）。\n\n`;
 md += `## 六、验证\n\n`;
 md += `- 布局审计 \`node tools/audit-layout.mjs\`：29 项（3 个室内布局各 6 项 + 室外 6 项 + 数据 5 项），通过 28 / 失败 0 / 警告 1（历史 emoji 重复）。\n`;
-md += `- \`node tools/p7.mjs\`：21 项（传送门与文案、商店/城堡进出与位置恢复、房间与物品、新词点读、按场景任务与副标题、寻路、小地图、场景缓存复用、音标、无页面错误）。\n`;
+md += `- \`node tools/p7.mjs\`：24 项（传送门与文案、商店/城堡进出与位置恢复、房间与物品、新词点读、按场景任务与副标题、寻路、小地图、场景缓存复用、音标、商店扩容与货架整齐、收银员 NPC 对话/问答、城堡扩容、无页面错误）。\n`;
 md += `- 全量回归：p0 20 / p1 29 / p2 30 / p3 14 / p4 17 / p5 39 / p6 20 / interact 38 / update 7 / verify-zip OK。\n`;
 
 fs.writeFileSync(path.join(ROOT, 'docs', 'INTERIORS.md'), md);

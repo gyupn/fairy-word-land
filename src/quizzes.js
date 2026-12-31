@@ -169,4 +169,11 @@ export const QUIZZES = {
       { en: 'I want to find some shells.', zh: '我想找一些贝壳。', reply: { en: 'Lovely! Look along the sand.', zh: '真好！沿着沙滩找一找吧。' } },
     ],
   },
+  cashier: {
+    q: { en: 'Hello! What would you like to buy today?', zh: '你好！今天想买点什么呀？' },
+    options: [
+      { en: 'I would like some candy, please.', zh: '我想买一些糖果。', reply: { en: 'Here you are! Sweet and yummy.', zh: '给你！又甜又好吃。' } },
+      { en: 'I would like a lollipop, please.', zh: '我想买一根棒棒糖。', reply: { en: 'Here you are! A big pink lollipop.', zh: '给你！一根大大的粉色棒棒糖。' } },
+    ],
+  },
 };

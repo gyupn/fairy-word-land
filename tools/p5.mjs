@@ -52,8 +52,8 @@ const shot = (n) => page.screenshot({ path: path.join(OUT, `${n}.png`) });
   const indoor = manifest.indoorWords || [];
   const lazyOk = lazy.length === indoor.length * 3 && lazy.every((u) => fs.existsSync(path.join(ROOT, u)));
   const preOk = pre.length >= 750 && pre.every((u) => fs.existsSync(path.join(ROOT, u)));
-  check('P5-1', '音频清单与 SW 分桶：337 词 / 1229 条；首访预缓存 761 项（核心+室外），室内 480 条按需缓存',
-    Object.keys(manifest.words).length === 337 && Object.keys(manifest.quiz).length === 24 && indoor.length === 160 && preOk && lazyOk && !pre.some((u) => lazy.includes(u)),
+  check('P5-1', '音频清单与 SW 分桶：338 词 / 1240 条；首访预缓存 769 项（核心+室外），室内 483 条按需缓存',
+    Object.keys(manifest.words).length === 338 && Object.keys(manifest.quiz).length === 25 && indoor.length === 161 && preOk && lazyOk && !pre.some((u) => lazy.includes(u)),
     JSON.stringify({ words: Object.keys(manifest.words).length, quiz: Object.keys(manifest.quiz).length, indoor: indoor.length, pre: pre.length, lazy: lazy.length }));
 }
 
@@ -83,8 +83,8 @@ const scale = await page.evaluate(() => {
   });
   return { items: w.items.length, npcs, words: F.allWords.length, zones, bounds: w.bounds, portal: { x: w.portals[0].x, z: w.portals[0].z } };
 });
-check('P5-2', '室外规模：半径 54m、281 件可点击物品、24 位人物、337 个单词',
-  scale.items >= 275 && scale.npcs === 24 && scale.words === 337 && scale.bounds === 54,
+check('P5-2', '室外规模：半径 54m、281 件可点击物品、24 位人物、338 个单词',
+  scale.items >= 275 && scale.npcs === 24 && scale.words === 338 && scale.bounds === 54,
   JSON.stringify({ items: scale.items, npcs: scale.npcs, words: scale.words, bounds: scale.bounds }));
 check('P5-3', '5 个新场地（童话城堡/果园花园/动物乐园/阳光沙滩/玩具乐园）均有 14+ 物品且从广场可达',
   scale.zones.every((z) => z.count >= 14 && z.reach),
@@ -123,7 +123,7 @@ const npcInfo = await page.evaluate(() => {
   }
   return { bad, total: Object.keys(F.QUIZZES).length };
 });
-check('P5-5', '4 位新人物（公主/园丁/饲养员/救生员）均有 3 条独白 + 问答，音频完整', npcInfo.bad.length === 0 && npcInfo.total === 24, JSON.stringify(npcInfo));
+check('P5-5', '4 位新人物（公主/园丁/饲养员/救生员）均有 3 条独白 + 问答，音频完整（全站问答 25 组）', npcInfo.bad.length === 0 && npcInfo.total === 25, JSON.stringify(npcInfo));
 
 // ============================================================ 点击新场地物品
 /** 点世界坐标 (x,y,z) 处的屏幕投影（用于验证贴墙叠放 / 区域型目标 / 门垫等精确拾取） */
@@ -425,7 +425,7 @@ check('P5-28b', '出门回到室外后点地寻路仍可用（nav 未丢失）',
 
 // ============================================================ P5-35/36 首页文案与城堡多碰撞圆
 const copy = await page.evaluate(() => document.querySelector('.home-features').textContent.replace(/\s+/g, ' '));
-check('P5-35', '首页文案与新规模一致（300+ 生活单词 / 24 位人物对话）', copy.includes('300+ 生活单词') && copy.includes('24 位人物对话'), copy);
+check('P5-35', '首页文案与新规模一致（300+ 生活单词 / 25 位人物对话）', copy.includes('300+ 生活单词') && copy.includes('25 位人物对话'), copy);
 const castleCol = await page.evaluate(() => {
   const F = window.__fairy;
   const castle = F.townWorld.items.find((i) => i.data.word === 'castle');

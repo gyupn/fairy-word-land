@@ -1,6 +1,7 @@
 // 室内世界构建：独立 THREE.Scene（地板/墙体/门窗/灯光/家具实例化/寻路网格/传送门标记）
 import * as THREE from 'three';
-import { group, part, mat, mergeStatic, getShadowTexture, geo, TAU, itemColliders } from '../core.js';
+import { group, part, mat, mergeStatic, addChatBubble, getShadowTexture, geo, TAU, itemColliders } from '../core.js';
+import { buildPerson } from '../person.js';
 import { NavGrid } from '../nav.js';
 
 const EMOJI_FONT = '"Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", "Segoe UI Symbol", sans-serif';
@@ -117,7 +118,8 @@ export function buildInteriorWorld(layout) {
   const shadowList = [];
   for (const data of layout.items) {
     const holder = group(`item_${data.id}`);
-    const obj = data.make();
+    // 室内人物（如商店收银员）：与室外人物共用 buildPerson
+    const obj = data.kind === 'npc' ? buildPerson(data.npc).group : data.make();
     obj.userData.phase = data.phase;
     obj.userData.home = { x: 0, y: 0, z: 0 };
     mergeStatic(obj);
@@ -138,6 +140,12 @@ export function buildInteriorWorld(layout) {
     holder.userData.item = item;
     obj.traverse((o) => { o.userData.owner = item; });
     items.push(item);
+    if (data.kind === 'npc') {
+      // 头顶“可聊天”气泡（缩放后保持世界大小一致）
+      const b = addChatBubble(holder, 1.98 + 0.55 / data.scale, 0.58 / data.scale);
+      item.bubble = b;
+      item.bubbleY = b.position.y;
+    }
     if (data.shadow > 0) shadowList.push({ x: data.x, y: data.y + 0.035, z: data.z, r: data.shadow });
     for (const c of itemColliders(data)) colliders.push(c);
   }
@@ -207,8 +215,11 @@ export function buildInteriorWorld(layout) {
 
   // ---------------------------------------------------------- 每帧更新
   const tick = (t, dt) => {
-    for (const it of items) {
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i];
       if (it.anim) it.anim(t, dt, it.obj);
+      // 对话气泡轻微浮动
+      if (it.bubble) it.bubble.position.y = it.bubbleY + (Math.sin(t * 2.2 + i * 1.3) * 0.05) / it.data.scale;
       if (it.pulseT >= 0) {
         it.pulseT += dt;
         const p = it.pulseT / 0.62;

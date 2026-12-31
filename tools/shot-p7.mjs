@@ -62,15 +62,17 @@ async function back() {
 }
 
 await go('shop');
-await snap('exp-shop.png', 0, 2.2, 0);
-await snap('exp-shop-checkout.png', 3.6, 0.6, 0.5);
-await snap('exp-shop-storage.png', -2.2, -1.6, Math.PI);
+await snap('exp-shop.png', 0, 3.8, 0);
+await snap('exp-shop-shelves.png', -4.2, 3.6, 0.1);
+await snap('exp-shop-checkout.png', 6.2, 1.6, -Math.PI / 2);
+await snap('exp-shop-storage.png', -4.6, -3.2, 0);
 await back();
 await go('castle');
-await snap('exp-castle.png', 0, 4.6, 0);
-await snap('exp-castle-throne.png', 0, -3.4, 0);
-await snap('exp-castle-treasure.png', 6.6, -3.2, 0.9);
-await snap('exp-castle-banquet.png', -6.6, -3.0, -0.9);
+await snap('exp-castle.png', 0, 6.8, 0);
+await snap('exp-castle-throne.png', 0, -4.4, 0);
+await snap('exp-castle-treasure.png', 9.8, -4.8, -Math.PI / 2 + 0.35);
+await snap('exp-castle-banquet.png', -9.5, -1.2, 0);
+await snap('exp-castle-princess.png', 9.4, 5.4, Math.PI);
 await back();
 await browser.close();
 server.close();

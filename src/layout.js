@@ -595,4 +595,9 @@ export const DIALOGUES = {
     { en: 'Look at the big blue lake. It is so pretty!', zh: '看这片蓝色的大湖，真漂亮呀！' },
     { en: 'Always stay close to your family near the water.', zh: '在水边一定要跟紧家人哦。' },
   ],
+  cashier: [
+    { en: 'Hello! Welcome to our little shop.', zh: '你好！欢迎来到我们的小商店。' },
+    { en: 'Look! The shelves are full of yummy treats.', zh: '看！货架上摆满了好吃的。' },
+    { en: 'Please put your things in the bag.', zh: '请把你的东西放进袋子里哦。' },
+  ],
 };

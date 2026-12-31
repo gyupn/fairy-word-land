@@ -1806,7 +1806,7 @@ async function openShare() {
     shareCanvas = await buildShareCard({
       url,
       image: img,
-      stats: { words: ALL_WORDS.length, items: items.length, npcs: items.filter((i) => i.data.kind === 'npc').length },
+      stats: { words: ALL_WORDS.length, items: items.length, npcs: items.filter((i) => i.data.kind === 'npc').length + Object.values(INTERIORS).reduce((n, l) => n + l.items.filter((d) => d.kind === 'npc').length, 0) },
     });
     ui.openShare(shareCanvas, url, shareInstallHint());
   } catch (e) {

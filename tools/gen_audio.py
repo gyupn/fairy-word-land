@@ -52,6 +52,7 @@ VOICES = {
     'gardener': ('en-US-EmmaNeural', '-4%'),
     'zookeeper': ('en-US-BrianNeural', '-4%'),
     'lifeguard': ('en-US-GuyNeural', '-3%'),
+    'cashier': ('en-US-EmmaNeural', '-3%'),
 }
 DEFAULT_VOICE = ('en-US-JennyNeural', '-4%')
 

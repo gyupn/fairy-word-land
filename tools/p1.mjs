@@ -411,7 +411,7 @@ const qzInfo = await page.evaluate(() => {
   }
   return { npcs: npcWords.length, quizCount: Object.keys(F.QUIZZES).length, missing, badAudio, answerLines: lines };
 });
-check('P1-7', '24 位人物均有一问一答（问题 + 2 选项 + 2 回应）及完整音频', qzInfo.missing.length === 0 && qzInfo.quizCount === 24 && qzInfo.npcs === 24 && qzInfo.badAudio.length === 0, JSON.stringify(qzInfo));
+check('P1-7', '25 组人物问答（24 位室外人物 + 1 位商店收银员）均有一问一答（问题 + 2 选项 + 2 回应）及完整音频', qzInfo.missing.length === 0 && qzInfo.quizCount === 25 && qzInfo.npcs === 24 && qzInfo.badAudio.length === 0, JSON.stringify(qzInfo));
 
 // ============================================================ P1-3 家长门禁 + P1-8 学习报告
 await page.click('#btnSettings');

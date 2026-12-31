@@ -347,4 +347,5 @@ export const PHONETICS = {
   gold: '/ɡoʊld/',
   gem: '/dʒem/',
   map: '/mæp/',
+  cashier: '/kæˈʃɪr/',
 };

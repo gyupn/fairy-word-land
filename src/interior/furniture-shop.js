@@ -160,3 +160,25 @@ export function makeCheckoutCounter() {
   part(g, 'box', 0xff6b6b, [0.5, 1.0, -0.05], { s: [0.2, 0.1, 0.3] });
   return g;
 }
+
+/** 商店货架：宽 1.9m × 深 0.5m × 高 2.05m，3 层层板顶面 y = 0.48 / 1.11 / 1.74（商品按层摆放） */
+export function makeShopShelf() {
+  const g = group('shopshelf');
+  const wood = 0xf0d9b5, dark = 0xd9b88a, back = 0xf7e6c8, trim = 0xff8fb5;
+  // 底座与踢脚
+  part(g, 'box', dark, [0, 0.08, 0], { s: [1.9, 0.16, 0.5] });
+  part(g, 'box', 0xc9a878, [0, 0.03, 0.26], { s: [1.86, 0.06, 0.02] });
+  // 侧板
+  for (const x of [-0.91, 0.91]) part(g, 'box', wood, [x, 1.05, 0], { s: [0.08, 2.0, 0.5] });
+  // 背板
+  part(g, 'box', back, [0, 1.05, -0.21], { s: [1.82, 1.9, 0.06] });
+  // 顶板 + 顶部招牌条
+  part(g, 'box', dark, [0, 2.05, 0], { s: [1.94, 0.1, 0.54] });
+  part(g, 'box', 0xffd166, [0, 2.14, 0.2], { s: [1.5, 0.14, 0.05] });
+  // 3 层层板（中心 y = 0.45 / 1.08 / 1.71，顶面 0.48 / 1.11 / 1.74）+ 前沿价签条
+  for (const y of [0.45, 1.08, 1.71]) {
+    part(g, 'box', wood, [0, y, 0.01], { s: [1.78, 0.06, 0.46] });
+    part(g, 'box', trim, [0, y - 0.005, 0.245], { s: [1.78, 0.08, 0.02] });
+  }
+  return g;
+}

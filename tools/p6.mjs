@@ -61,7 +61,7 @@ const UA_IOS = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebK
     man.id === './' && Array.isArray(man.display_override) && man.display_override.includes('standalone') && shortcutsOk && shotsOk,
     JSON.stringify({ id: man.id, shortcuts: (man.shortcuts || []).length, screenshots: (man.screenshots || []).length }));
   check('P6-2', 'og / twitter 分享元数据齐全，og-cover.png 为 1200×630', ogOk && cover.w === 1200 && cover.h === 630, JSON.stringify({ ogOk, cover }));
-  check('P6-3', 'SW 首访预缓存包含 3 张分享图（离线也能生成卡片 / 安装界面展示截图）', preShare && pre.length === 761, JSON.stringify({ pre: pre.length }));
+  check('P6-3', 'SW 首访预缓存包含 3 张分享图（离线也能生成卡片 / 安装界面展示截图）', preShare && pre.length === 769, JSON.stringify({ pre: pre.length }));
 }
 
 // ============================================================ 主流程：桌面端分享弹窗
